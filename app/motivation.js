@@ -1,0 +1,198 @@
+import { LinearGradient } from "expo-linear-gradient";
+import { router } from "expo-router";
+import { useEffect } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import Animated, {
+    FadeInUp,
+    useAnimatedStyle,
+    useSharedValue,
+    withRepeat,
+    withTiming,
+} from "react-native-reanimated";
+
+export default function Motivation() {
+  const scale = useSharedValue(1);
+
+  useEffect(() => {
+    setTimeout(() => {
+      scale.value = withRepeat(withTiming(1.05, { duration: 900 }), -1, true);
+    }, 2400);
+  }, []);
+
+  const animatedButton = useAnimatedStyle(() => {
+    return {
+      transform: [{ scale: scale.value }],
+    };
+  });
+
+  return (
+    <LinearGradient
+      colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
+      style={styles.container}
+    >
+      <Text style={styles.title}>Get Motivated!</Text>
+
+      {/* Bubble 1 */}
+
+      <Animated.View entering={FadeInUp.delay(300).duration(600)}>
+        <View style={styles.bubblePurple}>
+          <Text style={styles.text}>
+            🌱 Small steps can lead to big changes
+          </Text>
+          <View style={styles.tailPurple} />
+        </View>
+      </Animated.View>
+
+      {/* Bubble 2 */}
+
+      <Animated.View entering={FadeInUp.delay(900).duration(600)}>
+        <View style={styles.bubbleOrange}>
+          <Text style={styles.text}>⭐ You've got this!</Text>
+          <View style={styles.tailOrange} />
+        </View>
+      </Animated.View>
+
+      {/* Bubble 3 */}
+
+      <Animated.View entering={FadeInUp.delay(1500).duration(600)}>
+        <View style={styles.bubbleBlue}>
+          <Text style={styles.text}>
+            🌿 Keep going!{"\n"}Progress, not perfection
+          </Text>
+          <View style={styles.tailBlue} />
+        </View>
+      </Animated.View>
+
+      <Animated.Text
+        entering={FadeInUp.delay(2000).duration(600)}
+        style={styles.tap}
+      >
+        Tap to continue
+      </Animated.Text>
+
+      {/* BUTTON */}
+
+      <Animated.View entering={FadeInUp.delay(2400).duration(600)}>
+        <Animated.View style={animatedButton}>
+          <TouchableOpacity onPress={() => router.replace("/auth")}>
+            <LinearGradient
+              colors={["#ff9aa2", "#ff6f91"]}
+              style={styles.button}
+            >
+              <Text style={styles.buttonText}>Let's Go →</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </Animated.View>
+      </Animated.View>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 30,
+  },
+
+  title: {
+    fontSize: 36,
+    fontWeight: "700",
+    marginBottom: 40,
+  },
+
+  bubblePurple: {
+    backgroundColor: "#cbb6ff",
+    paddingVertical: 20,
+    paddingHorizontal: 26,
+    borderRadius: 30,
+    width: "100%",
+    marginBottom: 18,
+  },
+
+  bubbleOrange: {
+    backgroundColor: "#f7c98f",
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 30,
+    width: "70%",
+    marginBottom: 18,
+  },
+
+  bubbleBlue: {
+    backgroundColor: "#aab8ea",
+    paddingVertical: 20,
+    paddingHorizontal: 26,
+    borderRadius: 30,
+    width: "100%",
+    marginBottom: 18,
+  },
+
+  text: {
+    fontSize: 20,
+    textAlign: "center",
+    lineHeight: 28,
+  },
+
+  tap: {
+    marginTop: 10,
+    fontSize: 16,
+    color: "#777",
+  },
+
+  button: {
+    marginTop: 30,
+    paddingVertical: 18,
+    paddingHorizontal: 80,
+    borderRadius: 40,
+  },
+
+  buttonText: {
+    color: "white",
+    fontSize: 20,
+    fontWeight: "600",
+  },
+
+  tailPurple: {
+    position: "absolute",
+    left: 20,
+    bottom: -8,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 10,
+    borderRightWidth: 10,
+    borderTopWidth: 10,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderTopColor: "#cbb6ff",
+  },
+
+  tailOrange: {
+    position: "absolute",
+    right: 20,
+    bottom: -8,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 10,
+    borderRightWidth: 10,
+    borderTopWidth: 10,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderTopColor: "#f7c98f",
+  },
+
+  tailBlue: {
+    position: "absolute",
+    left: 20,
+    bottom: -8,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 10,
+    borderRightWidth: 10,
+    borderTopWidth: 10,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderTopColor: "#aab8ea",
+  },
+});
