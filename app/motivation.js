@@ -3,21 +3,39 @@ import { router } from "expo-router";
 import { useEffect } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import Animated, {
-    FadeInUp,
-    useAnimatedStyle,
-    useSharedValue,
-    withRepeat,
-    withTiming,
+  FadeInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
 } from "react-native-reanimated";
 
+import {
+  Quicksand_600SemiBold,
+  Quicksand_700Bold,
+  useFonts,
+} from "@expo-google-fonts/quicksand";
+
+import { useLanguage } from "../context/LanguageContext";
+
 export default function Motivation() {
+  const { t, language } = useLanguage();
+  const qBold = language === "ru" ? undefined : "Quicksand_700Bold";
+  const qSemi = language === "ru" ? undefined : "Quicksand_600SemiBold";
   const scale = useSharedValue(1);
 
+  const [fontsLoaded] = useFonts({
+    Quicksand_600SemiBold,
+    Quicksand_700Bold,
+  });
+
   useEffect(() => {
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       scale.value = withRepeat(withTiming(1.05, { duration: 900 }), -1, true);
     }, 2400);
-  }, []);
+
+    return () => clearTimeout(timer);
+  }, [scale]);
 
   const animatedButton = useAnimatedStyle(() => {
     return {
@@ -25,61 +43,58 @@ export default function Motivation() {
     };
   });
 
+  if (!fontsLoaded) return null;
+
   return (
     <LinearGradient
       colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
       style={styles.container}
     >
-      <Text style={styles.title}>Get Motivated!</Text>
+      <Text style={[styles.title, { fontFamily: qBold }]}>{t("motivation_title")}</Text>
 
       {/* Bubble 1 */}
-
       <Animated.View entering={FadeInUp.delay(300).duration(600)}>
         <View style={styles.bubblePurple}>
-          <Text style={styles.text}>
-            🌱 Small steps can lead to big changes
-          </Text>
+          <Text style={[styles.text, { fontFamily: qSemi }]}>{t("motivation_bubble1")}</Text>
           <View style={styles.tailPurple} />
         </View>
       </Animated.View>
 
       {/* Bubble 2 */}
-
       <Animated.View entering={FadeInUp.delay(900).duration(600)}>
         <View style={styles.bubbleOrange}>
-          <Text style={styles.text}>⭐ You've got this!</Text>
+          <Text style={[styles.text, { fontFamily: qSemi }]}>{t("motivation_bubble2")}</Text>
           <View style={styles.tailOrange} />
         </View>
       </Animated.View>
 
       {/* Bubble 3 */}
-
       <Animated.View entering={FadeInUp.delay(1500).duration(600)}>
         <View style={styles.bubbleBlue}>
-          <Text style={styles.text}>
-            🌿 Keep going!{"\n"}Progress, not perfection
-          </Text>
+          <Text style={[styles.text, { fontFamily: qSemi }]}>{t("motivation_bubble3")}</Text>
           <View style={styles.tailBlue} />
         </View>
       </Animated.View>
 
       <Animated.Text
         entering={FadeInUp.delay(2000).duration(600)}
-        style={styles.tap}
+        style={[styles.tap, { fontFamily: qSemi }]}
       >
-        Tap to continue
+        {t("motivation_tap")}
       </Animated.Text>
 
       {/* BUTTON */}
-
       <Animated.View entering={FadeInUp.delay(2400).duration(600)}>
         <Animated.View style={animatedButton}>
-          <TouchableOpacity onPress={() => router.replace("/auth")}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => router.replace("/auth")}
+          >
             <LinearGradient
               colors={["#ff9aa2", "#ff6f91"]}
               style={styles.button}
             >
-              <Text style={styles.buttonText}>Let's Go →</Text>
+              <Text style={[styles.buttonText, { fontFamily: qBold }]}>{t("motivation_btn")}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </Animated.View>
@@ -98,7 +113,6 @@ const styles = StyleSheet.create({
 
   title: {
     fontSize: 36,
-    fontWeight: "700",
     marginBottom: 40,
   },
 
@@ -151,7 +165,6 @@ const styles = StyleSheet.create({
   buttonText: {
     color: "white",
     fontSize: 20,
-    fontWeight: "600",
   },
 
   tailPurple: {

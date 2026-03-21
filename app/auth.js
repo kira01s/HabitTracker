@@ -2,73 +2,48 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-    Alert,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
 import Animated, {
-    FadeInUp,
-    useAnimatedStyle,
-    useSharedValue,
-    withRepeat,
-    withTiming,
+  FadeInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
 } from "react-native-reanimated";
 
 import {
-    Quicksand_600SemiBold,
-    Quicksand_700Bold,
-    useFonts,
+  Quicksand_600SemiBold,
+  Quicksand_700Bold,
+  useFonts,
 } from "@expo-google-fonts/quicksand";
 
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "../context/authcontext";
-
-import * as AuthSession from "expo-auth-session";
-import * as Google from "expo-auth-session/providers/google";
-import * as WebBrowser from "expo-web-browser";
-
-WebBrowser.maybeCompleteAuthSession();
+import { useLanguage } from "../context/LanguageContext";
 
 export default function Auth() {
   const router = useRouter();
   const { login } = useAuth();
+  const { t, language } = useLanguage();
+  const qBold = language === "ru" ? undefined : "Quicksand_700Bold";
+  const qSemi = language === "ru" ? undefined : "Quicksand_600SemiBold";
 
   const [isRegister, setIsRegister] = useState(false);
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
 
   const [fontsLoaded] = useFonts({
     Quicksand_600SemiBold,
     Quicksand_700Bold,
   });
-
-  // ✅ scheme din app.json
-  const redirectUri = AuthSession.makeRedirectUri({
-    scheme: "habittracker",
-    path: "auth",
-  });
-
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    clientId:
-      "778739594055-gohquajm21hjau5kmedl658t4gnnrsri.apps.googleusercontent.com",
-    redirectUri,
-  });
-
-  useEffect(() => {
-    console.log("✅ Redirect URI:", redirectUri);
-  }, []);
-
-  useEffect(() => {
-    if (response?.type === "success") {
-      login({ google: true });
-      router.replace("/home");
-    }
-  }, [response]);
 
   const float1 = useSharedValue(0);
   const float2 = useSharedValue(0);
@@ -96,15 +71,20 @@ export default function Auth() {
 
   const guestAlert = () => {
     Alert.alert(
-      "Continue as Guest",
-      "If you continue as a guest, your habits and progress will not be saved.",
+      t("guest_title"),
+      t("guest_warning"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("cancel"), style: "cancel" },
         {
-          text: "Continue",
+          text: t("continue"),
           onPress: () => {
-            login({ guest: true });
-            router.replace("/home");
+            try {
+              login({ guest: true, identifier: "guest" });
+            } catch (e) {
+              console.log("Guest login skipped:", e);
+            } finally {
+              router.replace("/(tabs)/home");
+            }
           },
         },
       ],
@@ -112,18 +92,18 @@ export default function Auth() {
   };
 
   const handleAuth = () => {
-    if (!email || !password) {
-      Alert.alert("Missing info", "Please enter email and password");
+    if (!identifier || !password) {
+      Alert.alert(t("missing_info"), t("fill_fields"));
       return;
     }
 
-    if (!email.includes("@")) {
-      Alert.alert("Invalid email", "Please enter a valid email address");
-      return;
-    }
+    login({ identifier });
 
-    login({ email });
-    router.replace("/home");
+    if (isRegister) {
+      router.replace("/quiz");
+    } else {
+      router.replace("/(tabs)/home");
+    }
   };
 
   return (
@@ -136,50 +116,49 @@ export default function Auth() {
       <Animated.View style={[styles.shape3, shape3Style]} />
 
       <Animated.View entering={FadeInUp.duration(800)} style={styles.card}>
-        <Text style={styles.title}>Start Your Habit Journey</Text>
+        <Text style={[styles.title, { fontFamily: qBold }]}>{t("auth_title")}</Text>
+        <Text style={[styles.subtitle, { fontFamily: qSemi }]}>{t("auth_subtitle")}</Text>
 
-        <Text style={styles.subtitle}>Build your habits daily</Text>
-
-        <TouchableOpacity
-          style={styles.googleBtn}
-          disabled={!request}
-          onPress={() => promptAsync()}
-        >
+        <TouchableOpacity style={styles.googleBtn} disabled={true}>
           <View style={styles.socialRow}>
             <FontAwesome name="google" size={20} color="#DB4437" />
-            <Text style={styles.btnText}>Continue with Google</Text>
+            <Text style={[styles.btnText, { color: "#aaa", fontFamily: qSemi }]}>
+              {t("continue_google")} ({t("coming_soon")})
+            </Text>
           </View>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.appleBtn}>
           <View style={styles.socialRow}>
             <Ionicons name="logo-apple" size={22} color="black" />
-            <Text style={styles.btnText}>Continue with Apple</Text>
+            <Text style={[styles.btnText, { fontFamily: qSemi }]}>{t("continue_apple")}</Text>
           </View>
         </TouchableOpacity>
 
         <View style={styles.dividerContainer}>
           <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>OR</Text>
+          <Text style={[styles.dividerText, { fontFamily: qSemi }]}>{t("or")}</Text>
           <View style={styles.dividerLine} />
         </View>
 
         <View style={styles.inputWrapper}>
-          <Ionicons name="mail-outline" size={20} color="#777" />
+          <Ionicons name="person-outline" size={20} color="#555" />
           <TextInput
-            placeholder="Email or Username"
-            style={styles.input}
-            value={email}
-            onChangeText={setEmail}
+            placeholder={t("email_placeholder")}
+            placeholderTextColor="#555"
+            style={[styles.input, { fontFamily: qSemi }]}
+            value={identifier}
+            onChangeText={setIdentifier}
           />
         </View>
 
         <View style={styles.inputWrapper}>
-          <Ionicons name="lock-closed-outline" size={20} color="#777" />
+          <Ionicons name="lock-closed-outline" size={20} color="#555" />
           <TextInput
-            placeholder="Password"
+            placeholder={t("password_placeholder")}
+            placeholderTextColor="#555"
             secureTextEntry
-            style={styles.input}
+            style={[styles.input, { fontFamily: qSemi }]}
             value={password}
             onChangeText={setPassword}
           />
@@ -192,22 +171,20 @@ export default function Auth() {
             end={{ x: 1, y: 1 }}
             style={styles.gradientBtn}
           >
-            <Text style={styles.mainText}>
-              {isRegister ? "Register" : "Login"}
+            <Text style={[styles.mainText, { fontFamily: qBold }]}>
+              {isRegister ? t("register") : t("login")}
             </Text>
           </LinearGradient>
         </TouchableOpacity>
 
         <TouchableOpacity onPress={() => setIsRegister(!isRegister)}>
           <Text style={styles.switch}>
-            {isRegister
-              ? "Already have an account? Login"
-              : "Don't have an account? Register"}
+            {isRegister ? t("have_account") : t("no_account")}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity onPress={guestAlert}>
-          <Text style={styles.guest}>Continue as guest</Text>
+          <Text style={styles.guest}>{t("continue_guest")}</Text>
         </TouchableOpacity>
       </Animated.View>
     </LinearGradient>
@@ -221,7 +198,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 25,
   },
-
   card: {
     width: "100%",
     backgroundColor: "white",
@@ -231,51 +207,54 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 10,
   },
-
-  title: { fontSize: 28, fontFamily: "Quicksand_700Bold", textAlign: "center" },
-
+  title: {
+    fontSize: 28,
+    textAlign: "center",
+  },
   subtitle: {
     fontSize: 16,
     color: "#777",
     textAlign: "center",
     marginBottom: 20,
-    fontFamily: "Quicksand_600SemiBold",
   },
-
-  socialRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-
+  socialRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
   googleBtn: {
     backgroundColor: "#fff",
     padding: 14,
     borderRadius: 15,
     marginBottom: 10,
     alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#eee",
   },
-
   appleBtn: {
     backgroundColor: "#fff",
     padding: 14,
     borderRadius: 15,
     marginBottom: 15,
     alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#eee",
   },
-
-  btnText: { fontFamily: "Quicksand_600SemiBold" },
-
+  btnText: {},
   dividerContainer: {
     flexDirection: "row",
     alignItems: "center",
     marginVertical: 15,
   },
-
-  dividerLine: { flex: 1, height: 1, backgroundColor: "#ddd" },
-
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#ddd",
+  },
   dividerText: {
     marginHorizontal: 10,
     color: "#777",
-    fontFamily: "Quicksand_600SemiBold",
   },
-
   inputWrapper: {
     flexDirection: "row",
     alignItems: "center",
@@ -285,19 +264,34 @@ const styles = StyleSheet.create({
     marginBottom: 15,
     height: 50,
   },
-
-  input: { flex: 1, marginLeft: 10 },
-
-  mainBtn: { marginTop: 5 },
-
-  gradientBtn: { paddingVertical: 14, borderRadius: 18, alignItems: "center" },
-
-  mainText: { color: "white", fontFamily: "Quicksand_700Bold", fontSize: 18 },
-
-  switch: { textAlign: "center", marginTop: 15, color: "#666" },
-
-  guest: { textAlign: "center", marginTop: 10, color: "#999" },
-
+  input: {
+    flex: 1,
+    marginLeft: 10,
+    fontSize: 16,
+    color: "#222",
+  },
+  mainBtn: {
+    marginTop: 5,
+  },
+  gradientBtn: {
+    paddingVertical: 14,
+    borderRadius: 18,
+    alignItems: "center",
+  },
+  mainText: {
+    color: "white",
+    fontSize: 18,
+  },
+  switch: {
+    textAlign: "center",
+    marginTop: 15,
+    color: "#666",
+  },
+  guest: {
+    textAlign: "center",
+    marginTop: 10,
+    color: "#999",
+  },
   shape1: {
     position: "absolute",
     width: 200,
@@ -308,7 +302,6 @@ const styles = StyleSheet.create({
     left: -60,
     opacity: 0.5,
   },
-
   shape2: {
     position: "absolute",
     width: 180,
@@ -319,7 +312,6 @@ const styles = StyleSheet.create({
     right: -40,
     opacity: 0.5,
   },
-
   shape3: {
     position: "absolute",
     width: 140,

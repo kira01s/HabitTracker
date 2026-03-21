@@ -1,0 +1,36 @@
+import { View } from "react-native";
+
+import CounterTracker from "./trackers/CounterTracker";
+import NumericTracker from "./trackers/NumericTracker";
+import BinaryTracker from "./trackers/BinaryTracker";
+
+export default function HabitTracker({ habit }) {
+
+  if (!habit) return null;
+
+  if (habit.type === "counter") {
+    return (
+      <View>
+        <CounterTracker habit={habit} />
+      </View>
+    );
+  }
+
+  if (habit.type === "numeric") {
+    return (
+      <View>
+        <NumericTracker habit={habit} />
+      </View>
+    );
+  }
+
+  if (habit.type === "binary") {
+    return (
+      <View>
+        <BinaryTracker habit={habit} />
+      </View>
+    );
+  }
+
+  return null;
+}

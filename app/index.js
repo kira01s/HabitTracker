@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Animated, StyleSheet, View } from "react-native";
@@ -15,6 +16,7 @@ export default function Index() {
   });
 
   useEffect(() => {
+    // Animatie logo
     Animated.parallel([
       Animated.timing(fade, {
         toValue: 1,
@@ -28,17 +30,26 @@ export default function Index() {
       }),
     ]).start();
 
-    // navigare automata catre motivation
-    const timer = setTimeout(() => {
-      router.replace("/motivation");
+    const timer = setTimeout(async () => {
+      try {
+        const savedUser = await AsyncStorage.getItem("loggedInUser");
+
+        if (savedUser) {
+          // User deja logat → direct home
+          router.replace("/(tabs)/home");
+        } else {
+          // Nu e logat → întotdeauna language → motivation → auth
+          router.replace("/language");
+        }
+      } catch (e) {
+        router.replace("/language");
+      }
     }, 3000);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [fade, translate]);
 
-  if (!fontsLoaded) {
-    return null;
-  }
+  if (!fontsLoaded) return null;
 
   return (
     <View style={styles.container}>
@@ -79,20 +90,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
   logo: {
     width: 180,
     height: 180,
     marginBottom: 10,
   },
-
   title: {
     fontSize: 42,
     fontFamily: "Fredoka_700Bold",
     color: "#2F3A4A",
     marginBottom: 6,
   },
-
   subtitle: {
     fontSize: 17,
     fontFamily: "Nunito_400Regular",

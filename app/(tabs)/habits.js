@@ -1,0 +1,490 @@
+import { LinearGradient } from "expo-linear-gradient";
+import { router } from "expo-router";
+import { useState } from "react";
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+
+import { useHabits } from "../../context/HabitContext";
+import { useLanguage } from "../../context/LanguageContext";
+import { habits as ALL_HABITS } from "../../data/habits";
+
+const CATEGORIES = [
+  "All",
+  "Health",
+  "Fitness",
+  "Sleep",
+  "Mental",
+  "Learning",
+  "Productivity",
+  "Lifestyle",
+  "Finance",
+  "Break habits",
+];
+
+const CATEGORY_KEYS = {
+  All: "cat_all",
+  Health: "cat_health",
+  Fitness: "cat_fitness",
+  Sleep: "cat_sleep",
+  Mental: "cat_mental",
+  Learning: "cat_learning",
+  Productivity: "cat_productivity",
+  Lifestyle: "cat_lifestyle",
+  Finance: "cat_finance",
+  "Break habits": "cat_break",
+};
+
+// Mapare tool key → nume afișat
+const TOOL_LABELS = {
+  waterCalculator: "Water Calculator",
+  waterTracking: "Water Tracker",
+  calorieCalculator: "Calorie Calculator",
+  cycleTracker: "Cycle Tracker",
+  sleepTracker: "Sleep Tracker",
+  quitTracker: "Quit Tracker",
+};
+
+export default function Habits() {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const { habits: activeHabits } = useHabits();
+  const { t } = useLanguage();
+
+  const filtered = ALL_HABITS.filter((h) => {
+    const matchSearch = h.name.toLowerCase().includes(search.toLowerCase());
+    const matchCategory = category === "All" || h.category === category;
+    return matchSearch && matchCategory;
+  });
+
+  const isAdded = (habitName) => activeHabits.some((h) => h.name === habitName);
+
+  const goToSetup = (habit) => {
+    if (isAdded(habit.name)) return; // nu poți adăuga de două ori
+    router.push({
+      pathname: "/habitSetup",
+      params: {
+        habit: habit.name,
+        emoji: habit.emoji,
+        tools: JSON.stringify(habit.tools),
+      },
+    });
+  };
+
+  return (
+    <LinearGradient
+      colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]}
+      style={styles.container}
+    >
+      {/* HEADER */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <Text style={styles.backText}>← {t("back")}</Text>
+        </TouchableOpacity>
+
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.subtitle}>{t("lets_grow")}</Text>
+            <Text style={styles.title}>{t("build_habits")}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.addBtn}
+            onPress={() => router.push("/createHabit")}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.addBtnText}>＋</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* SEARCH */}
+      <View style={styles.searchRow}>
+        <View style={styles.searchBar}>
+          <Text style={styles.searchIcon}>🔍</Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder={t("search_habit")}
+            placeholderTextColor="#bbb"
+            value={search}
+            onChangeText={setSearch}
+          />
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => setSearch("")}>
+              <Text style={styles.clearBtn}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* CATEGORIES */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.categoryScroll}
+        contentContainerStyle={styles.categoryContent}
+      >
+        {CATEGORIES.map((cat) => (
+          <TouchableOpacity
+            key={cat}
+            style={[styles.catChip, category === cat && styles.catChipActive]}
+            onPress={() => setCategory(cat)}
+          >
+            <Text
+              style={[styles.catText, category === cat && styles.catTextActive]}
+            >
+              {t(CATEGORY_KEYS[cat])}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* COUNT */}
+      <Text style={styles.countText}>
+        {filtered.length} {filtered.length !== 1 ? t("habit_plural") : t("habit_singular")}
+        {category !== "All" ? ` ${t("in_category")} ${t(CATEGORY_KEYS[category])}` : ""}
+      </Text>
+
+      {/* LIST */}
+      <ScrollView
+        contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
+      >
+        {filtered.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyEmoji}>🔍</Text>
+            <Text style={styles.emptyText}>{t("no_habits_found")}</Text>
+            <Text style={styles.emptySubText}>{t("try_search")}</Text>
+            <TouchableOpacity
+              style={styles.createBtn}
+              onPress={() => router.push("/createHabit")}
+            >
+              <Text style={styles.createBtnText}>{t("create_custom")}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          filtered.map((habit, i) => {
+            const added = isAdded(habit.name);
+            const linkedTools = (habit.tools || []).filter(
+              (t) => TOOL_LABELS[t],
+            );
+
+            return (
+              <TouchableOpacity
+                key={i}
+                style={[styles.card, added && styles.cardAdded]}
+                activeOpacity={added ? 1 : 0.8}
+                onPress={() => goToSetup(habit)}
+              >
+                {/* Emoji */}
+                <View
+                  style={[
+                    styles.cardEmojiBox,
+                    added && styles.cardEmojiBoxAdded,
+                  ]}
+                >
+                  <Text style={styles.cardEmoji}>{habit.emoji}</Text>
+                </View>
+
+                {/* Info */}
+                <View style={styles.cardInfo}>
+                  <Text
+                    style={[styles.cardName, added && styles.cardNameAdded]}
+                  >
+                    {habit.name}
+                  </Text>
+                  <Text style={styles.cardCategory}>{habit.category}</Text>
+
+                  {/* Tool badges */}
+                  {linkedTools.length > 0 && (
+                    <View style={styles.toolBadgeRow}>
+                      {linkedTools.map((t) => (
+                        <View key={t} style={styles.toolBadge}>
+                          <Text style={styles.toolBadgeText}>
+                            🔗 {TOOL_LABELS[t]}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+
+                {/* Right side — added badge sau arrow */}
+                {added ? (
+                  <View style={styles.addedBadge}>
+                    <Text style={styles.addedBadgeText}>{t("added_badge")}</Text>
+                  </View>
+                ) : (
+                  <View style={styles.cardArrowBox}>
+                    <Text style={styles.cardArrow}>›</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })
+        )}
+        <View style={{ height: 40 }} />
+      </ScrollView>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    paddingTop: 60,
+  },
+  header: {
+    paddingHorizontal: 24,
+    marginBottom: 20,
+  },
+  backBtn: {
+    marginBottom: 10,
+  },
+  backText: {
+    fontSize: 16,
+    color: "#9B72CF",
+    fontWeight: "600",
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  subtitle: {
+    fontSize: 13,
+    color: "#9B72CF",
+    fontWeight: "600",
+    marginBottom: 2,
+    letterSpacing: 0.5,
+  },
+  title: {
+    fontSize: 30,
+    fontWeight: "800",
+    color: "#2F3A4A",
+    letterSpacing: -0.5,
+  },
+  addBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#FF7A8A",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#FF7A8A",
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  addBtnText: {
+    fontSize: 24,
+    color: "white",
+    lineHeight: 28,
+  },
+  searchRow: {
+    paddingHorizontal: 24,
+    marginBottom: 14,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "white",
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  searchIcon: {
+    fontSize: 15,
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: "#333",
+  },
+  clearBtn: {
+    fontSize: 14,
+    color: "#bbb",
+    paddingHorizontal: 4,
+  },
+  categoryScroll: {
+    flexGrow: 0,
+    marginBottom: 10,
+  },
+  categoryContent: {
+    paddingHorizontal: 24,
+    paddingVertical: 6,
+    gap: 8,
+  },
+  catChip: {
+    backgroundColor: "white",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    shadowColor: "#000",
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  catChipActive: {
+    backgroundColor: "#FF7A8A",
+  },
+  catText: {
+    fontSize: 13,
+    color: "#666",
+    fontWeight: "600",
+  },
+  catTextActive: {
+    color: "white",
+  },
+  countText: {
+    fontSize: 13,
+    color: "#999",
+    fontWeight: "500",
+    paddingHorizontal: 24,
+    marginTop: 8,
+    marginBottom: 10,
+  },
+  list: {
+    paddingHorizontal: 24,
+  },
+
+  // Card normal
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 10,
+    backgroundColor: "white",
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+  // Card când e deja adăugat — mai estompat
+  cardAdded: {
+    backgroundColor: "#FAFAFA",
+    shadowOpacity: 0.02,
+  },
+
+  cardEmojiBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: "#F7F0FF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 14,
+  },
+  cardEmojiBoxAdded: {
+    backgroundColor: "#F0FDF4",
+  },
+  cardEmoji: {
+    fontSize: 24,
+  },
+  cardInfo: {
+    flex: 1,
+  },
+  cardName: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#2F3A4A",
+  },
+  cardNameAdded: {
+    color: "#9CA3AF",
+  },
+  cardCategory: {
+    fontSize: 12,
+    color: "#aaa",
+    marginTop: 2,
+    fontWeight: "500",
+  },
+
+  // Tool badges sub nume
+  toolBadgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+    marginTop: 7,
+  },
+  toolBadge: {
+    backgroundColor: "#EDE9FE",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  toolBadgeText: {
+    fontSize: 10,
+    color: "#6D28D9",
+    fontWeight: "600",
+  },
+
+  // Badge "✓ Added"
+  addedBadge: {
+    backgroundColor: "#D1FAE5",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  addedBadgeText: {
+    fontSize: 12,
+    color: "#059669",
+    fontWeight: "700",
+  },
+
+  cardArrowBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: "#F7F7F7",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cardArrow: {
+    fontSize: 18,
+    color: "#ccc",
+    fontWeight: "300",
+  },
+
+  emptyBox: {
+    alignItems: "center",
+    marginTop: 60,
+  },
+  emptyEmoji: {
+    fontSize: 40,
+    marginBottom: 12,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#444",
+    marginBottom: 6,
+  },
+  emptySubText: {
+    fontSize: 14,
+    color: "#999",
+    marginBottom: 24,
+    textAlign: "center",
+  },
+  createBtn: {
+    backgroundColor: "#FF7A8A",
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+    borderRadius: 20,
+  },
+  createBtnText: {
+    color: "white",
+    fontWeight: "700",
+    fontSize: 15,
+  },
+});

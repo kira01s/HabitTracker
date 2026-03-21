@@ -1,0 +1,222 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createContext, useContext, useEffect, useState } from "react";
+import { useAuth } from "./authcontext";
+
+const STORAGE_KEY = "selectedHabits";
+
+const matchHabit = (habit, index, id) =>
+  habit?.id !== undefined ? habit.id === id : index === id;
+
+export const HabitContext = createContext(undefined);
+
+export const useHabits = () => {
+  const ctx = useContext(HabitContext);
+  if (!ctx) {
+    throw new Error("useHabits must be used inside HabitProvider");
+  }
+  return ctx;
+};
+
+export const HabitProvider = ({ children }) => {
+  const [habits, setHabits] = useState([]);
+  const [loading, setLoading] = useState(true); // ← NOU
+  const { registerResetCallback } = useAuth();
+
+  const saveHabits = async (nextHabits) => {
+    setHabits(nextHabits);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextHabits));
+    } catch (e) {
+      console.log("Failed saving habits:", e);
+    }
+  };
+
+  useEffect(() => {
+    const loadHabits = async () => {
+      try {
+        const stored = await AsyncStorage.getItem(STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          setHabits(Array.isArray(parsed) ? parsed : []);
+        }
+      } catch (e) {
+        console.log("Failed loading habits:", e);
+      } finally {
+        setLoading(false); // ← NOU: indiferent de rezultat, loading e gata
+      }
+    };
+
+    loadHabits();
+
+    registerResetCallback(async () => {
+      try {
+        setHabits([]);
+        // Clear all user data; preserve only language preference
+        const allKeys = await AsyncStorage.getAllKeys();
+        const toRemove = allKeys.filter(k => k !== "appLanguage");
+        if (toRemove.length > 0) await AsyncStorage.multiRemove(toRemove);
+      } catch (e) {
+        console.log("Failed resetting habits:", e);
+      }
+    });
+
+    return () => {
+      registerResetCallback(null);
+    };
+  }, [registerResetCallback]);
+
+  const addHabit = async (habit) => {
+    const nextHabits = [...habits, habit];
+    await saveHabits(nextHabits);
+  };
+
+  const updateCalendarLog = async (nextHabits, date) => {
+    try {
+      const done  = nextHabits.filter(h => h.lastCompletedDate === date).length;
+      const total = nextHabits.length;
+      if (total === 0) return;
+      const stored = await AsyncStorage.getItem("calendarLog");
+      const log = stored ? JSON.parse(stored) : {};
+      log[date] = { done, total };
+      await AsyncStorage.setItem("calendarLog", JSON.stringify(log));
+    } catch (_) {}
+  };
+
+  const completeHabit = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      if (h.lastCompletedDate === today) return h;
+      return {
+        ...h,
+        streak: (h.streak ?? 0) + 1,
+        daysLeft: Math.max((h.daysLeft ?? 1) - 1, 0),
+        lastCompletedDate: today,
+      };
+    });
+    await saveHabits(nextHabits);
+    await updateCalendarLog(nextHabits, today);
+  };
+
+  const importHabits = async (newHabits) => {
+    await saveHabits(newHabits);
+  };
+
+  const addCigarette = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      const currentCount =
+        h.cigarettesDate === today ? h.cigarettesToday || 0 : 0;
+      return {
+        ...h,
+        cigarettesToday: currentCount + 1,
+        cigarettesDate: today,
+      };
+    });
+    await saveHabits(nextHabits);
+  };
+
+  const addWaterCup = async (id, amount = 250) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      const currentMl = h.waterDate === today ? h.waterTodayMl || 0 : 0;
+      const newMl = currentMl + amount;
+      const goal = parseInt(h.params?.dailyGoal || 2000);
+      const shouldComplete = newMl >= goal && h.lastCompletedDate !== today;
+      return {
+        ...h,
+        waterTodayMl: newMl,
+        waterDate: today,
+        ...(shouldComplete
+          ? {
+              streak: (h.streak ?? 0) + 1,
+              daysLeft: Math.max((h.daysLeft ?? 1) - 1, 0),
+              lastCompletedDate: today,
+            }
+          : {}),
+      };
+    });
+    await saveHabits(nextHabits);
+    await updateCalendarLog(nextHabits, today);
+  };
+
+  const removeHabit = async (id) => {
+    const nextHabits = habits.filter((h, index) => !matchHabit(h, index, id));
+    await saveHabits(nextHabits);
+  };
+
+  const addHabitCount = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      const currentCount = h.countDate === today ? h.countToday || 0 : 0;
+      const newCount     = currentCount + 1;
+      const goal         = parseInt(h.params?.countGoal || 0);
+      const shouldComplete = goal > 0 && newCount >= goal && h.lastCompletedDate !== today;
+      return {
+        ...h,
+        countToday: newCount,
+        countDate: today,
+        ...(shouldComplete ? {
+          streak: (h.streak ?? 0) + 1,
+          daysLeft: Math.max((h.daysLeft ?? 1) - 1, 0),
+          lastCompletedDate: today,
+        } : {}),
+      };
+    });
+    await saveHabits(nextHabits);
+    await updateCalendarLog(nextHabits, today);
+  };
+
+  const uncompleteHabit = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      if (h.lastCompletedDate !== today) return h;
+      return {
+        ...h,
+        streak: Math.max((h.streak ?? 1) - 1, 0),
+        daysLeft: (h.daysLeft ?? 0) + 1,
+        lastCompletedDate: null,
+      };
+    });
+    await saveHabits(nextHabits);
+    await updateCalendarLog(nextHabits, today);
+  };
+
+  const addSweetItem = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      const currentCount = h.sweetDate === today ? h.sweetCountToday || 0 : 0;
+      return {
+        ...h,
+        sweetCountToday: currentCount + 1,
+        sweetDate: today,
+      };
+    });
+    await saveHabits(nextHabits);
+  };
+
+  return (
+    <HabitContext.Provider
+      value={{
+        habits,
+        loading,
+        addHabit,
+        completeHabit,
+        uncompleteHabit,
+        importHabits,
+        addCigarette,
+        addWaterCup,
+        addSweetItem,
+        addHabitCount,
+        removeHabit,
+      }}
+    >
+      {children}
+    </HabitContext.Provider>
+  );
+};

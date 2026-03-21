@@ -1,0 +1,2000 @@
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SvgXml } from "react-native-svg";
+
+import * as Haptics from "expo-haptics";
+import { getTodayMoods, saveMood } from "../../utils/moodStorage";
+
+import { useAuth } from "../../context/authcontext";
+import { useHabits } from "../../context/HabitContext";
+import { useLanguage } from "../../context/LanguageContext";
+
+// ─── Constants ───────────────────────────────────────────────
+const TODAY = new Date().toDateString();
+const DELETE_WIDTH = 80;
+const LEVEL_XP = [0, 100, 250, 500, 800, 1200, 1700, 2300, 3000, 4000, 5500];
+const RANKS = [
+  "Beginner",
+  "Explorer",
+  "Challenger",
+  "Warrior",
+  "Hero",
+  "Champion",
+  "Legend",
+  "Master",
+  "Elite",
+  "Legend+",
+];
+const MOODS = ["😫", "😔", "😐", "😊", "🤩"];
+const MOOD_LABELS = ["Awful", "Bad", "Okay", "Good", "Amazing"];
+const MOOD_COLORS = ["#FDA4AF", "#FCD34D", "#93C5FD", "#86EFAC", "#C4B5FD"];
+const MOOD_TIPS = {
+  1: [
+    "Tough day? Just do one small habit 💜",
+    "It's okay to slow down. Just don't stop 🌱",
+    "Start tiny. Even 1 minute counts",
+    "You're doing better than you think 🤍",
+  ],
+  2: [
+    "Take it slow today. Small steps matter 🌱",
+    "You don't have to do everything today 🤍",
+    "Even 1% progress is still progress",
+    "Be kind to yourself today 💜",
+  ],
+  3: [
+    "Stay consistent. You're doing good 👍",
+    "Keep your rhythm going",
+    "Small habits build big results",
+    "Just show up today",
+  ],
+  4: [
+    "Great energy! Use it wisely 🚀",
+    "Perfect day to build momentum 💪",
+    "Keep going, you're doing amazing!",
+    "Small wins → big results",
+  ],
+  5: [
+    "You're on fire! Push a bit more 🔥",
+    "This is your day. Go all in 💥",
+    "Channel this energy into habits 💪",
+    "Make today count!",
+  ],
+};
+
+function getLevelInfo(xp) {
+  let level = 1;
+  for (let i = 1; i < LEVEL_XP.length; i++) {
+    if (xp >= LEVEL_XP[i]) level = i + 1;
+    else break;
+  }
+  const from = LEVEL_XP[Math.min(level - 1, LEVEL_XP.length - 1)];
+  const to = LEVEL_XP[Math.min(level, LEVEL_XP.length - 1)];
+  const rank = RANKS[Math.min(level - 1, RANKS.length - 1)];
+  const progress = to > from ? (xp - from) / (to - from) : 1;
+  return {
+    level,
+    rank,
+    progress: Math.min(progress, 1),
+    xpToNext: Math.max(to - xp, 0),
+  };
+}
+
+// ─── useGamification ─────────────────────────────────────────
+function useGamification() {
+  const [xp, setXp] = useState(0);
+  const xpRef = useRef(0);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const stored = await AsyncStorage.getItem("userXP");
+        let cur = stored ? parseInt(stored) || 0 : 0;
+        const last = await AsyncStorage.getItem("lastCheckin");
+        if (last !== TODAY) {
+          cur += 10;
+          await AsyncStorage.multiSet([
+            ["userXP", String(cur)],
+            ["lastCheckin", TODAY],
+          ]);
+        }
+        xpRef.current = cur;
+        setXp(cur);
+      } catch (_) {}
+    })();
+  }, []);
+
+  const addXP = async (amount) => {
+    const next = xpRef.current + amount;
+    xpRef.current = next;
+    setXp(next);
+    AsyncStorage.setItem("userXP", String(next)).catch(() => {});
+    return next;
+  };
+
+  return { xp, ...getLevelInfo(xp), addXP };
+}
+
+// ─── useMood ─────────────────────────────────────────────────
+function useMood() {
+  const [mood, setMoodState] = useState(null);
+  useEffect(() => {
+    AsyncStorage.getItem("dailyMood")
+      .then((val) => {
+        if (!val) return;
+        const d = JSON.parse(val);
+        if (d.date === TODAY) setMoodState(d.mood);
+      })
+      .catch(() => {});
+  }, []);
+  const setMood = (v) => {
+    setMoodState(v);
+    AsyncStorage.setItem(
+      "dailyMood",
+      JSON.stringify({ mood: v, date: TODAY }),
+    ).catch(() => {});
+  };
+  return { mood, setMood };
+}
+
+// ─── useWeeklyChallenge ──────────────────────────────────────
+// Tracks unique days this week the user logged at least one mood
+function getWeekDates() {
+  const d = new Date();
+  const diff = d.getDay() === 0 ? -6 : 1 - d.getDay();
+  const monday = new Date(d);
+  monday.setDate(d.getDate() + diff);
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(monday);
+    day.setDate(monday.getDate() + i);
+    return day.toISOString().split("T")[0];
+  });
+}
+
+function useWeeklyChallenge() {
+  const TARGET = 5;
+  const [doneDates, setDoneDates] = useState([]);
+  const [userStreak, setUserStreak] = useState(0);
+  const datesRef = useRef([]);
+  const streakRef = useRef({ count: 0, lastDate: null });
+
+  useEffect(() => {
+    async function load() {
+      // Weekly challenge dates
+      const wc = await AsyncStorage.getItem("weeklyChallenge").catch(
+        () => null,
+      );
+      if (wc) {
+        const d = JSON.parse(wc);
+        const weekSet = new Set(getWeekDates());
+        const thisWeek = (d.doneDates || []).filter((dt) => weekSet.has(dt));
+        datesRef.current = thisWeek;
+        setDoneDates(thisWeek);
+      }
+      // Streak
+      const sr = await AsyncStorage.getItem("userStreak").catch(() => null);
+      if (sr) {
+        const s = JSON.parse(sr);
+        // Check if streak is still alive (last date was today or yesterday)
+        const todayISO = new Date().toISOString().split("T")[0];
+        const yest = new Date();
+        yest.setDate(yest.getDate() - 1);
+        const yesterdayISO = yest.toISOString().split("T")[0];
+        const alive = s.lastDate === todayISO || s.lastDate === yesterdayISO;
+        const count = alive ? s.count : 0;
+        streakRef.current = { count, lastDate: s.lastDate };
+        setUserStreak(count);
+      }
+    }
+    load();
+  }, []);
+
+  // Called when ANY habit is completed — updates the general streak only
+  const markStreakToday = useCallback(async () => {
+    const todayISO = new Date().toISOString().split("T")[0];
+    const { count, lastDate } = streakRef.current;
+    if (lastDate === todayISO) return; // already counted today
+    const yest = new Date();
+    yest.setDate(yest.getDate() - 1);
+    const yesterdayISO = yest.toISOString().split("T")[0];
+    const newCount = lastDate === yesterdayISO ? count + 1 : 1;
+    streakRef.current = { count: newCount, lastDate: todayISO };
+    setUserStreak(newCount);
+    AsyncStorage.setItem(
+      "userStreak",
+      JSON.stringify({ count: newCount, lastDate: todayISO }),
+    ).catch(() => {});
+  }, []);
+
+  // Called only when ALL habits are completed — marks weekly challenge day
+  const markChallengeToday = useCallback(async () => {
+    const todayISO = new Date().toISOString().split("T")[0];
+    if (datesRef.current.includes(todayISO)) return;
+    const updated = [...datesRef.current, todayISO];
+    datesRef.current = updated;
+    setDoneDates(updated);
+    AsyncStorage.setItem(
+      "weeklyChallenge",
+      JSON.stringify({ doneDates: updated }),
+    ).catch(() => {});
+  }, []);
+
+  return {
+    thisWeekDone: doneDates.length,
+    target: TARGET,
+    doneDates,
+    markStreakToday,
+    markChallengeToday,
+    userStreak,
+  };
+}
+
+// ─── useWaterGoal ────────────────────────────────────────────
+function useWaterGoal(fallback = 2000) {
+  const [waterGoal, setWaterGoal] = useState(fallback);
+  useEffect(() => {
+    AsyncStorage.getItem("waterGoal")
+      .then((val) => {
+        if (val) setWaterGoal(Number(val));
+      })
+      .catch(() => {});
+  }, []);
+  return waterGoal;
+}
+
+// ─── CircularProgress ────────────────────────────────────────
+function CircularProgress({ value, total, size = 80 }) {
+  const r = (size - 12) / 2;
+  const circ = 2 * Math.PI * r;
+  const pct = total > 0 ? Math.min(value / total, 1) : 0;
+  const off = circ * (1 - pct);
+  const cx = size / 2;
+  const cy = size / 2;
+  const xml = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <circle cx="${cx}" cy="${cy}" r="${r}" stroke="rgba(255,255,255,0.18)" stroke-width="8" fill="none"/>
+    <circle cx="${cx}" cy="${cy}" r="${r}" stroke="white" stroke-width="8" fill="none"
+      stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"
+      stroke-linecap="round" transform="rotate(-90 ${cx} ${cy})"/>
+    <text x="${cx}" y="${cy}" text-anchor="middle" dy="0.35em"
+      fill="white" font-size="19" font-weight="bold">${Math.round(pct * 100)}%</text>
+  </svg>`;
+  return <SvgXml xml={xml} />;
+}
+
+// ─── HeaderCard ──────────────────────────────────────────────
+function HeaderCard({
+  userName,
+  habits,
+  completedToday,
+  xp,
+  level,
+  rank,
+  xpProgress,
+  xpToNext,
+  streak,
+  onAddHabit,
+  onPressRank,
+}) {
+  const total = habits.length;
+  const remaining = total - completedToday;
+  const pct = total > 0 ? Math.round((completedToday / total) * 100) : 0;
+  const leftText =
+    total === 0
+      ? "No habits yet"
+      : remaining === 0
+        ? "All done today! 🎉"
+        : `${remaining} habit${remaining !== 1 ? "s" : ""} left`;
+
+  const dateStr = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+
+  return (
+    <LinearGradient
+      colors={["#6D28D9", "#8B5CF6", "#A78BFA"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={hd.card}
+    >
+      {/* Top row: greeting + date */}
+      <View style={hd.topRow}>
+        <View>
+          <Text style={hd.greeting}>Hi, {userName} 👋</Text>
+          <Text style={hd.date}>{dateStr}</Text>
+        </View>
+        <TouchableOpacity
+          style={hd.rankBadge}
+          onPress={onPressRank}
+          activeOpacity={0.75}
+        >
+          <Text style={hd.rankTxt}>🏅 {rank}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={hd.progressRow}>
+        <CircularProgress value={completedToday} total={total || 1} size={80} />
+        <View style={hd.progressInfo}>
+          <Text style={hd.leftText}>{leftText}</Text>
+          <View style={hd.bar}>
+            <View style={[hd.barFill, { width: `${pct}%` }]} />
+          </View>
+          <View style={hd.stats}>
+            <Text style={hd.stat}>🔥 {streak}</Text>
+            <Text style={hd.sep}>·</Text>
+            <Text style={hd.stat}>⭐ {xp} XP</Text>
+            <Text style={hd.sep}>·</Text>
+            <Text style={hd.stat}>Lv.{level}</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* XP progress toward next level */}
+      <View style={hd.xpSection}>
+        <View style={hd.xpLabelRow}>
+          <Text style={hd.xpLabel}>
+            Level {level} → {level + 1}
+          </Text>
+          <Text style={hd.xpLabel}>{xpToNext} XP to go</Text>
+        </View>
+        <View style={hd.xpBarBg}>
+          <View
+            style={[
+              hd.xpBarFill,
+              { width: `${Math.round(xpProgress * 100)}%` },
+            ]}
+          />
+        </View>
+      </View>
+
+      <TouchableOpacity
+        onPress={onAddHabit}
+        activeOpacity={0.82}
+        style={hd.addWrap}
+      >
+        <View style={hd.addBtn}>
+          <Ionicons name="add" size={18} color="white" />
+          <Text style={hd.addTxt}>Add Habit</Text>
+        </View>
+      </TouchableOpacity>
+    </LinearGradient>
+  );
+}
+
+const hd = StyleSheet.create({
+  card: {
+    width: "92%",
+    borderRadius: 28,
+    padding: 20,
+    marginBottom: 16,
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.35,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 10,
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: 18,
+  },
+  greeting: {
+    fontSize: 22,
+    color: "white",
+    fontWeight: "800",
+    letterSpacing: -0.4,
+  },
+  date: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.6)",
+    fontWeight: "500",
+    marginTop: 3,
+    letterSpacing: 0.2,
+  },
+  rankBadge: {
+    backgroundColor: "rgba(255,255,255,0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  rankTxt: {
+    fontSize: 11,
+    color: "white",
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  xpSection: {
+    marginBottom: 14,
+  },
+  xpLabelRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 5,
+  },
+  xpLabel: {
+    fontSize: 11,
+    color: "rgba(255,255,255,0.6)",
+    fontWeight: "600",
+  },
+  xpBarBg: {
+    height: 5,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  xpBarFill: {
+    height: "100%",
+    backgroundColor: "rgba(255,255,255,0.85)",
+    borderRadius: 99,
+  },
+  progressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 18,
+    gap: 18,
+  },
+  progressInfo: { flex: 1 },
+  leftText: {
+    fontSize: 15,
+    color: "white",
+    fontWeight: "700",
+    marginBottom: 10,
+    letterSpacing: -0.2,
+  },
+  bar: {
+    height: 6,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    borderRadius: 99,
+    overflow: "hidden",
+    marginBottom: 10,
+  },
+  barFill: { height: "100%", backgroundColor: "white", borderRadius: 99 },
+  stats: { flexDirection: "row", alignItems: "center", gap: 6 },
+  stat: { fontSize: 12, color: "rgba(255,255,255,0.82)", fontWeight: "600" },
+  sep: { fontSize: 11, color: "rgba(255,255,255,0.35)" },
+  addWrap: { borderRadius: 14, overflow: "hidden" },
+  addBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    paddingVertical: 13,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.22)",
+  },
+  addTxt: { color: "white", fontWeight: "700", fontSize: 15 },
+});
+
+// ─── MoodPicker ──────────────────────────────────────────────
+function MoodPicker({ mood, onSelectMood, userName, moodCount }) {
+  return (
+    <View style={md.card}>
+      <Text style={md.title}>
+        How are you feeling, <Text style={md.namePart}>{userName}?</Text>
+      </Text>
+
+      {/* PROGRESS BAR */}
+      <View style={{ marginBottom: 12 }}>
+        <View style={md.progressBg}>
+          <View
+            style={{
+              width: `${Math.min(moodCount * 20, 100)}%`,
+              height: "100%",
+              backgroundColor: moodCount >= 5 ? "#22C55E" : "#7C3AED",
+              borderRadius: 10,
+            }}
+          />
+        </View>
+        <Text style={md.progressText}>
+          {moodCount === 0
+            ? "No check-ins yet"
+            : `${moodCount} check-in${moodCount !== 1 ? "s" : ""} today 💜`}
+        </Text>
+      </View>
+
+      <View style={md.row}>
+        {MOODS.map((emoji, i) => {
+          const selected = mood === i + 1;
+          const color = MOOD_COLORS[i];
+          return (
+            <TouchableOpacity
+              key={i}
+              style={[
+                md.btn,
+                selected && {
+                  backgroundColor: color + "33",
+                  borderColor: color,
+                  borderWidth: 2,
+                },
+              ]}
+              onPress={() => onSelectMood(i + 1)}
+              activeOpacity={0.7}
+            >
+              <Text
+                style={[md.emoji, selected && { transform: [{ scale: 1.2 }] }]}
+              >
+                {emoji}
+              </Text>
+              {selected && (
+                <Text
+                  style={[md.label, { color: i === 1 ? "#92400E" : "#5B21B6" }]}
+                >
+                  {MOOD_LABELS[i]}
+                </Text>
+              )}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* INSIGHTS LINK */}
+      <TouchableOpacity onPress={() => router.push("/mood-insights")}>
+        <Text style={md.link}>View mood insights →</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const md = StyleSheet.create({
+  card: {
+    width: "92%",
+    backgroundColor: "white",
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 14,
+    shadowColor: "#A78BFA",
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  title: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#6B7280",
+    textAlign: "center",
+    marginBottom: 14,
+  },
+  namePart: { fontWeight: "700", color: "#7C3AED" },
+  progressBg: {
+    height: 6,
+    backgroundColor: "#EEE",
+    borderRadius: 10,
+    overflow: "hidden",
+    marginBottom: 4,
+  },
+  progressText: {
+    textAlign: "center",
+    fontSize: 11,
+    color: "#9CA3AF",
+  },
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    marginBottom: 4,
+  },
+  btn: {
+    width: 52,
+    alignItems: "center",
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: "#F5F3FF",
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  emoji: { fontSize: 26 },
+  label: { fontSize: 9, fontWeight: "700", marginTop: 4 },
+  link: {
+    textAlign: "center",
+    marginTop: 10,
+    color: "#7C3AED",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+});
+
+// ─── TipCard ─────────────────────────────────────────────────
+function TipCard({ tip }) {
+  return (
+    <View style={tc.card}>
+      <View style={tc.iconWrap}>
+        <Text style={tc.icon}>💡</Text>
+      </View>
+      <Text style={tc.title}>Daily Tip</Text>
+      <Text style={tc.text}>
+        {tip ?? "Choose how you feel to get a personalised tip"}
+      </Text>
+    </View>
+  );
+}
+
+const tc = StyleSheet.create({
+  card: {
+    flex: 1,
+    backgroundColor: "white",
+    borderRadius: 22,
+    padding: 16,
+    shadowColor: "#A78BFA",
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+    justifyContent: "flex-start",
+  },
+  iconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#FEF9C3",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
+  },
+  icon: { fontSize: 18 },
+  title: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#9B72CF",
+    letterSpacing: 0.4,
+    marginBottom: 6,
+    textTransform: "uppercase",
+  },
+  text: { fontSize: 13, color: "#374151", fontWeight: "500", lineHeight: 19 },
+});
+
+// ─── LevelsModal ─────────────────────────────────────────────
+function LevelsModal({ visible, onClose, currentLevel }) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <Pressable style={lv.backdrop} onPress={onClose} />
+      <View style={lv.sheet}>
+        <View style={lv.handle} />
+        <Text style={lv.title}>Level Roadmap</Text>
+        <ScrollView showsVerticalScrollIndicator={false}>
+          {RANKS.map((rankName, i) => {
+            const lvl = i + 1;
+            const xpNeeded = LEVEL_XP[i] || 0;
+            const xpNext = LEVEL_XP[i + 1];
+            const unlocked = currentLevel >= lvl;
+            const isCurrent = currentLevel === lvl;
+            return (
+              <View key={i} style={[lv.row, isCurrent && lv.rowCurrent]}>
+                <View style={[lv.badge, unlocked && lv.badgeUnlocked]}>
+                  <Text style={[lv.badgeNum, unlocked && lv.badgeNumUnlocked]}>
+                    {lvl}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[lv.rankName, isCurrent && lv.rankNameCurrent]}>
+                    {rankName}
+                  </Text>
+                  <Text style={lv.xpRange}>
+                    {xpNeeded} XP{xpNext ? ` → ${xpNext} XP` : " · Max"}
+                  </Text>
+                </View>
+                {isCurrent && (
+                  <View style={lv.youTag}>
+                    <Text style={lv.youTxt}>YOU</Text>
+                  </View>
+                )}
+                {unlocked && !isCurrent && <Text style={lv.check}>✓</Text>}
+              </View>
+            );
+          })}
+          <View style={{ height: 20 }} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const lv = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  sheet: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: "72%",
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 0,
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#E5E7EB",
+    alignSelf: "center",
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#1C1028",
+    letterSpacing: -0.4,
+    marginBottom: 16,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+  rowCurrent: {
+    backgroundColor: "#F5F0FF",
+    marginHorizontal: -20,
+    paddingHorizontal: 20,
+    borderRadius: 0,
+  },
+  badge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#F3F4F6",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeUnlocked: { backgroundColor: "#7C3AED" },
+  badgeNum: { fontSize: 14, fontWeight: "800", color: "#9CA3AF" },
+  badgeNumUnlocked: { color: "#fff" },
+  rankName: { fontSize: 15, fontWeight: "700", color: "#6B7280" },
+  rankNameCurrent: { color: "#6D28D9" },
+  xpRange: { fontSize: 11, color: "#9CA3AF", fontWeight: "500", marginTop: 1 },
+  youTag: {
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  youTxt: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#fff",
+    letterSpacing: 0.5,
+  },
+  check: { fontSize: 16, color: "#10B981", fontWeight: "700" },
+});
+
+// ─── WeeklyChallengeCard ─────────────────────────────────────
+const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+
+function WeeklyChallengeCard({ thisWeekDone, target, challengeDates = [] }) {
+  const remaining = target - thisWeekDone;
+  const done = thisWeekDone >= target;
+  const doneSet = new Set(challengeDates);
+  const weekDays = getWeekDates(); // Mon–Sun ISO strings
+
+  return (
+    <View style={wk.card}>
+      <View style={wk.iconWrap}>
+        <Text style={wk.icon}>🔥</Text>
+      </View>
+      <Text style={wk.title}>Weekly{"\n"}Challenge</Text>
+      <Text style={wk.desc}>All habits done · 5 days</Text>
+
+      {/* 7 day dots */}
+      <View style={wk.dots}>
+        {weekDays.map((d, i) => {
+          const active = doneSet.has(d);
+          const isToday = d === new Date().toISOString().split("T")[0];
+          return (
+            <View key={i} style={wk.dotCol}>
+              <View
+                style={[
+                  wk.dot,
+                  active && wk.dotActive,
+                  isToday && !active && wk.dotToday,
+                ]}
+              />
+              <Text style={[wk.dotLabel, active && wk.dotLabelActive]}>
+                {DAY_LETTERS[i]}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+
+      <Text style={wk.count}>
+        {thisWeekDone}/{target}
+      </Text>
+      <Text style={wk.sub}>
+        {done
+          ? "Challenge complete! 🏆"
+          : remaining === 1
+            ? "1 day to go 🔥"
+            : `${remaining} days to go`}
+      </Text>
+      <View style={wk.reward}>
+        <Text style={wk.rewardTxt}>+100 XP</Text>
+      </View>
+    </View>
+  );
+}
+
+const wk = StyleSheet.create({
+  card: {
+    flex: 1,
+    backgroundColor: "white",
+    borderRadius: 22,
+    padding: 16,
+    shadowColor: "#FCD34D",
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+    justifyContent: "flex-start",
+  },
+  iconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#FEF3C7",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
+  },
+  icon: { fontSize: 18 },
+  title: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#1C1028",
+    marginBottom: 2,
+    lineHeight: 20,
+  },
+  desc: {
+    fontSize: 10,
+    color: "#9B72CF",
+    fontWeight: "500",
+    marginBottom: 10,
+  },
+  bar: {
+    height: 5,
+    backgroundColor: "#F3F4F6",
+    borderRadius: 99,
+    overflow: "hidden",
+    marginBottom: 6,
+  },
+  barFill: { height: "100%", backgroundColor: "#FFD580", borderRadius: 99 },
+  count: { fontSize: 18, fontWeight: "800", color: "#D97706", marginBottom: 2 },
+  sub: { fontSize: 11, color: "#9B72CF", fontWeight: "600", marginBottom: 10 },
+  reward: {
+    backgroundColor: "#FFFBEB",
+    borderRadius: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    alignSelf: "flex-start",
+  },
+  rewardTxt: { fontSize: 11, color: "#92400E", fontWeight: "700" },
+  dots: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 10,
+    marginTop: 2,
+  },
+  dotCol: { alignItems: "center", gap: 3 },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  dotActive: { backgroundColor: "#7C3AED", borderColor: "#7C3AED" },
+  dotToday: { borderColor: "#7C3AED", backgroundColor: "#EDE9FE" },
+  dotLabel: { fontSize: 8, color: "#D1D5DB", fontWeight: "700" },
+  dotLabelActive: { color: "#7C3AED" },
+});
+
+// ─── SwipeableCard ───────────────────────────────────────────
+function SwipeableCard({ habitId, habitName, onDelete, children }) {
+  const { t } = useLanguage();
+  const translateX = useRef(new Animated.Value(0)).current;
+  const isOpen = useRef(false);
+
+  const closeCard = () => {
+    Animated.spring(translateX, { toValue: 0, useNativeDriver: true }).start();
+    isOpen.current = false;
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 8 && Math.abs(g.dy) < 20,
+      onPanResponderMove: (_, g) => {
+        if (g.dx < 0) translateX.setValue(Math.max(g.dx, -DELETE_WIDTH));
+        else if (isOpen.current)
+          translateX.setValue(Math.min(g.dx - DELETE_WIDTH, 0));
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dx < -40) {
+          Animated.spring(translateX, {
+            toValue: -DELETE_WIDTH,
+            useNativeDriver: true,
+          }).start();
+          isOpen.current = true;
+        } else closeCard();
+      },
+    }),
+  ).current;
+
+  const confirmDelete = () => {
+    closeCard();
+    setTimeout(() => {
+      Alert.alert(
+        t("delete_habit_title"),
+        t("delete_habit_confirm", { name: habitName }),
+        [
+          { text: t("cancel"), style: "cancel" },
+          {
+            text: t("delete"),
+            style: "destructive",
+            onPress: () => onDelete(habitId),
+          },
+        ],
+      );
+    }, 150);
+  };
+
+  return (
+    <View style={sw.wrapper}>
+      <View style={sw.deleteArea}>
+        <TouchableOpacity
+          style={sw.deleteBtn}
+          onPress={confirmDelete}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="trash-outline" size={20} color="#DC2626" />
+          <Text style={sw.deleteText}>{t("delete")}</Text>
+        </TouchableOpacity>
+      </View>
+      <Animated.View
+        style={[sw.card, { transform: [{ translateX }] }]}
+        {...panResponder.panHandlers}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onLongPress={confirmDelete}
+          delayLongPress={600}
+        >
+          {children}
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+}
+
+const sw = StyleSheet.create({
+  wrapper: { width: "92%", marginBottom: 10 },
+  deleteArea: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: DELETE_WIDTH,
+    backgroundColor: "#FEE2E2",
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteBtn: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  deleteText: { fontSize: 11, color: "#DC2626", fontWeight: "600" },
+  card: { width: "100%" },
+});
+
+// ─── usePulse ────────────────────────────────────────────────
+function usePulse(toValue = 0.94) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const pulse = () => {
+    Animated.sequence([
+      Animated.timing(scale, { toValue, duration: 70, useNativeDriver: true }),
+      Animated.timing(scale, {
+        toValue: 1,
+        duration: 130,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+  return { scale, pulse };
+}
+
+// ─── Shared card pieces ──────────────────────────────────────
+function EmojiBox({ emoji }) {
+  return (
+    <View style={cd.emojiWrap}>
+      <Text style={cd.emoji}>{emoji || "⭐"}</Text>
+    </View>
+  );
+}
+
+function DoneBadge() {
+  return (
+    <View style={cd.doneBadge}>
+      <Text style={cd.doneTxt}>Done ✓</Text>
+    </View>
+  );
+}
+
+function XpBadge({ amount = 10, done }) {
+  return (
+    <View style={[cd.xpBadge, done && cd.xpBadgeDone]}>
+      <Text style={[cd.xpTxt, done && cd.xpTxtDone]}>+{amount} XP</Text>
+    </View>
+  );
+}
+
+function CheckBtn({ done, onPress, scale }) {
+  return (
+    <Animated.View style={scale ? { transform: [{ scale }] } : undefined}>
+      <TouchableOpacity
+        style={[cd.checkBtn, done && cd.checkDone]}
+        onPress={onPress}
+        activeOpacity={0.7}
+      >
+        <Ionicons
+          name="checkmark"
+          size={16}
+          color={done ? "white" : "#DDD6FE"}
+        />
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+const cd = StyleSheet.create({
+  emojiWrap: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: "#F5F3FF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  emoji: { fontSize: 22 },
+  name: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1C1028",
+    letterSpacing: -0.2,
+  },
+  streak: { fontSize: 12, color: "#9B72CF", marginTop: 2, fontWeight: "500" },
+  editTxt: { fontSize: 13, color: "#C4B5FD", fontWeight: "600" },
+  doneBadge: {
+    backgroundColor: "#F0FDF4",
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  doneTxt: { fontSize: 11, color: "#15803D", fontWeight: "700" },
+  xpBadge: {
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  xpBadgeDone: { backgroundColor: "#EDE9FE", borderColor: "#C4B5FD" },
+  xpTxt: { fontSize: 11, color: "#7C3AED", fontWeight: "700" },
+  xpTxtDone: { color: "#6D28D9" },
+  checkBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkDone: { backgroundColor: "#7C3AED", borderColor: "#7C3AED" },
+  base: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 20,
+    padding: 16,
+    shadowColor: "#C084FC",
+    shadowOpacity: 0.07,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  headerRow: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
+});
+
+// ─── WaterCard ───────────────────────────────────────────────
+function WaterCard({ habit, index, onAddWater, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const drank = habit.waterDate === TODAY ? habit.waterTodayMl || 0 : 0;
+  const goal = useWaterGoal(parseInt(habit.params?.dailyGoal || 2000));
+  const progress = Math.min(drank / goal, 1);
+  const { scale, pulse } = usePulse();
+  return (
+    <View style={cd.base}>
+      <View style={cd.headerRow}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          <Text style={cd.streak}>🔥 {habit.streak || 0} day streak</Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => onEdit(habit, index)}
+          style={{ marginRight: 8 }}
+        >
+          <Text style={cd.editTxt}>Edit</Text>
+        </TouchableOpacity>
+        {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
+      </View>
+      <View style={wt.barBg}>
+        <View style={[wt.barFill, { width: `${progress * 100}%` }]} />
+      </View>
+      <View style={wt.metaRow}>
+        <Text style={wt.metaTxt}>{drank} ml</Text>
+        <Text style={wt.metaTxt}>goal {goal} ml</Text>
+      </View>
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <TouchableOpacity
+          style={wt.btn}
+          onPress={() => {
+            pulse();
+            onAddWater(index, 250);
+          }}
+          activeOpacity={0.85}
+        >
+          <Text style={wt.btnTxt}>+ 1 cup · 250 ml</Text>
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+}
+
+const wt = StyleSheet.create({
+  barBg: {
+    height: 6,
+    backgroundColor: "#EFF6FF",
+    borderRadius: 99,
+    overflow: "hidden",
+    marginBottom: 6,
+  },
+  barFill: { height: "100%", borderRadius: 99, backgroundColor: "#38BDF8" },
+  metaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  metaTxt: { fontSize: 12, color: "#9CA3AF", fontWeight: "500" },
+  btn: {
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    padding: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  btnTxt: { fontSize: 14, fontWeight: "700", color: "#2563EB" },
+});
+
+// ─── SugarCard ───────────────────────────────────────────────
+const SUGAR_MAX_DOTS = 10;
+
+function SugarCard({ habit, index, onComplete, onAddSweet, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const count = habit.sweetDate === TODAY ? habit.sweetCountToday || 0 : 0;
+  const { scale, pulse } = usePulse();
+
+  const filledDots = Math.min(count, SUGAR_MAX_DOTS);
+  const extra = count > SUGAR_MAX_DOTS ? count - SUGAR_MAX_DOTS : 0;
+
+  return (
+    <View style={cd.base}>
+      <View style={cd.headerRow}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          <Text style={cd.streak}>🔥 {habit.streak || 0} day streak</Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => onEdit(habit, index)}
+          style={{ marginRight: 8 }}
+        >
+          <Text style={cd.editTxt}>Edit</Text>
+        </TouchableOpacity>
+        {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
+      </View>
+
+      <View style={sg.dotsSection}>
+        <Text style={sg.dotsLabel}>Today</Text>
+        <View style={sg.dotsRow}>
+          {Array.from({ length: SUGAR_MAX_DOTS }, (_, i) => (
+            <View key={i} style={[sg.dot, i < filledDots && sg.dotFilled]} />
+          ))}
+          {extra > 0 && <Text style={sg.extra}>+{extra}</Text>}
+        </View>
+        <Text style={sg.dotsCount}>
+          {count === 0
+            ? "None today 🎉"
+            : `${count} sweet${count !== 1 ? "s" : ""} eaten`}
+        </Text>
+      </View>
+
+      <View style={sg.actionRow}>
+        <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
+          <TouchableOpacity
+            style={sg.addBtn}
+            onPress={() => {
+              pulse();
+              onAddSweet(index);
+            }}
+            activeOpacity={0.85}
+          >
+            <Text style={sg.addTxt}>+ Add sweet</Text>
+          </TouchableOpacity>
+        </Animated.View>
+        <CheckBtn done={completed} onPress={() => onComplete(index)} />
+      </View>
+    </View>
+  );
+}
+
+const sg = StyleSheet.create({
+  dotsSection: {
+    backgroundColor: "#FDF2F8",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 12,
+  },
+  dotsLabel: {
+    fontSize: 11,
+    color: "#9CA3AF",
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  dotsRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 6 },
+  dot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: "#F3D0E7",
+    borderWidth: 1.5,
+    borderColor: "#FBCFE8",
+  },
+  dotFilled: { backgroundColor: "#EC4899", borderColor: "#DB2777" },
+  extra: {
+    fontSize: 12,
+    color: "#BE185D",
+    fontWeight: "700",
+    alignSelf: "center",
+  },
+  dotsCount: { fontSize: 12, color: "#BE185D", fontWeight: "600" },
+  actionRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+  addBtn: {
+    flex: 1,
+    backgroundColor: "#FDF2F8",
+    borderWidth: 1,
+    borderColor: "#F9A8D4",
+    padding: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  addTxt: { fontSize: 14, fontWeight: "700", color: "#BE185D" },
+});
+
+// ─── SmokingCard ─────────────────────────────────────────────
+function SmokingCard({ habit, index, onComplete, onAddCigarette, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const count = habit.cigarettesDate === TODAY ? habit.cigarettesToday || 0 : 0;
+  const { scale, pulse } = usePulse();
+  return (
+    <View style={cd.base}>
+      <View style={cd.headerRow}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          <Text style={cd.streak}>🔥 {habit.streak || 0} smoke-free days</Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => onEdit(habit, index)}
+          style={{ marginRight: 8 }}
+        >
+          <Text style={cd.editTxt}>Edit</Text>
+        </TouchableOpacity>
+        {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
+      </View>
+      <View style={smc.counterRow}>
+        <Text style={smc.counterLabel}>Today</Text>
+        <Text style={count === 0 ? smc.counterZero : smc.counterSome}>
+          {count === 0
+            ? "Smoke-free 🎉"
+            : `${count} cigarette${count !== 1 ? "s" : ""}`}
+        </Text>
+      </View>
+      <View style={smc.actionRow}>
+        <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
+          <TouchableOpacity
+            style={smc.addBtn}
+            onPress={() => {
+              pulse();
+              onAddCigarette(index);
+            }}
+            activeOpacity={0.85}
+          >
+            <Text style={smc.addTxt}>+ Add cigarette</Text>
+          </TouchableOpacity>
+        </Animated.View>
+        <CheckBtn done={completed} onPress={() => onComplete(index)} />
+      </View>
+    </View>
+  );
+}
+
+const smc = StyleSheet.create({
+  counterRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: "#F5F3FF",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  counterLabel: { fontSize: 13, color: "#9CA3AF", fontWeight: "500" },
+  counterZero: { fontSize: 14, color: "#10B981", fontWeight: "700" },
+  counterSome: { fontSize: 14, color: "#7C3AED", fontWeight: "700" },
+  actionRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+  addBtn: {
+    flex: 1,
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    padding: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  addTxt: { fontSize: 14, fontWeight: "700", color: "#7C3AED" },
+});
+
+// ─── HabitCard ───────────────────────────────────────────────
+function HabitCard({ habit, index, onComplete, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const { scale, pulse } = usePulse(0.88);
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => onEdit(habit, index)}
+      style={cd.base}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          {habit.params?.goal ? (
+            <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 1 }}>
+              {habit.params.goal}
+            </Text>
+          ) : null}
+          <Text style={cd.streak}>
+            {habit.streak
+              ? `🔥 ${habit.streak} day streak`
+              : "Start your streak"}
+          </Text>
+        </View>
+        <XpBadge amount={10} done={completed} />
+        <View style={{ width: 10 }} />
+        <CheckBtn
+          done={completed}
+          scale={scale}
+          onPress={() => {
+            pulse();
+            onComplete(index);
+          }}
+        />
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+// ─── Helpers ─────────────────────────────────────────────────
+const isWater = (h) => h.name?.toLowerCase().includes("water");
+const isSugar = (h) =>
+  h.name?.toLowerCase().includes("sugar") ||
+  h.name?.toLowerCase().includes("sweet");
+const isSmoking = (h) => h.name?.toLowerCase().includes("smok");
+
+const parseGoalText = (text = "") => {
+  const m = text.match(/^(\d+)\s*(.*)/);
+  return m
+    ? { count: parseInt(m[1]), unit: m[2].trim() }
+    : { count: null, unit: "" };
+};
+const getCountGoal = (h) => {
+  if (h.params?.countGoal && !isNaN(+h.params.countGoal))
+    return +h.params.countGoal;
+  return parseGoalText(h.params?.goal || "").count;
+};
+const isCountable = (h) =>
+  !isWater(h) && !isSugar(h) && !isSmoking(h) && getCountGoal(h) !== null;
+
+// ─── CountCard ───────────────────────────────────────────────
+function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const goal = getCountGoal(habit) ?? 1;
+  const count = habit.countDate === TODAY ? habit.countToday || 0 : 0;
+  const { unit } = parseGoalText(habit.params?.goal || "");
+  const maxDots = Math.min(goal, 10);
+  const filled = Math.min(count, maxDots);
+  const goalReached = count >= goal;
+  const { scale, pulse } = usePulse();
+
+  return (
+    <View style={cd.base}>
+      <View style={cd.headerRow}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          <Text style={cd.streak}>
+            {habit.streak
+              ? `🔥 ${habit.streak} day streak`
+              : "Start your streak"}
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => onEdit(habit, index)}
+          style={{ marginRight: 8 }}
+        >
+          <Text style={cd.editTxt}>Edit</Text>
+        </TouchableOpacity>
+        {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
+      </View>
+
+      <View style={cnt.section}>
+        <View style={cnt.metaRow}>
+          <Text style={cnt.unitLabel}>{unit || "times"}</Text>
+          <Text style={cnt.countLabel}>
+            {count} / {goal}
+          </Text>
+        </View>
+        <View style={cnt.dotsRow}>
+          {Array.from({ length: maxDots }, (_, i) => (
+            <View key={i} style={[cnt.dot, i < filled && cnt.dotFilled]} />
+          ))}
+          {goal > 10 && <Text style={cnt.overflow}>/{goal}</Text>}
+        </View>
+      </View>
+
+      <View style={cnt.actionRow}>
+        <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
+          <TouchableOpacity
+            style={[cnt.addBtn, goalReached && cnt.addBtnDone]}
+            onPress={() => {
+              if (!goalReached) {
+                pulse();
+                onAddCount(index);
+              }
+            }}
+            activeOpacity={goalReached ? 1 : 0.85}
+          >
+            <Text style={[cnt.addTxt, goalReached && cnt.addTxtDone]}>
+              {goalReached ? "Goal reached 🎉" : `+ Add ${unit || "one"}`}
+            </Text>
+          </TouchableOpacity>
+        </Animated.View>
+        <CheckBtn done={completed} onPress={() => onComplete(index)} />
+      </View>
+    </View>
+  );
+}
+
+const cnt = StyleSheet.create({
+  section: {
+    backgroundColor: "#F5F3FF",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 12,
+  },
+  metaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  unitLabel: {
+    fontSize: 11,
+    color: "#9CA3AF",
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  countLabel: { fontSize: 13, fontWeight: "700", color: "#7C3AED" },
+  dotsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    alignItems: "center",
+  },
+  dot: {
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    backgroundColor: "#DDD6FE",
+    borderWidth: 1.5,
+    borderColor: "#C4B5FD",
+  },
+  dotFilled: { backgroundColor: "#7C3AED", borderColor: "#6D28D9" },
+  overflow: {
+    fontSize: 12,
+    color: "#7C3AED",
+    fontWeight: "700",
+    marginLeft: 2,
+  },
+  actionRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+  addBtn: {
+    flex: 1,
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    padding: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  addBtnDone: { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0" },
+  addTxt: { fontSize: 14, fontWeight: "700", color: "#7C3AED" },
+  addTxtDone: { color: "#15803D" },
+});
+
+// ─── UndoSnackbar ─────────────────────────────────────────────
+function UndoSnackbar({ visible, habitName, onUndo }) {
+  const translateY = useRef(new Animated.Value(120)).current;
+
+  useEffect(() => {
+    Animated.spring(translateY, {
+      toValue: visible ? 0 : 120,
+      useNativeDriver: true,
+      tension: 80,
+      friction: 10,
+    }).start();
+  }, [visible]);
+
+  return (
+    <Animated.View
+      style={[sn.bar, { transform: [{ translateY }] }]}
+      pointerEvents={visible ? "auto" : "none"}
+    >
+      <Ionicons name="checkmark-circle" size={20} color="#4ADE80" />
+      <Text style={sn.txt} numberOfLines={1}>
+        {habitName ?? ""}
+      </Text>
+      <TouchableOpacity onPress={onUndo} style={sn.undoBtn} activeOpacity={0.7}>
+        <Text style={sn.undoTxt}>Undo</Text>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+const sn = StyleSheet.create({
+  bar: {
+    position: "absolute",
+    bottom: 110,
+    left: 16,
+    right: 16,
+    backgroundColor: "#1C1028",
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  txt: { flex: 1, color: "white", fontSize: 14, fontWeight: "600" },
+  undoBtn: {
+    backgroundColor: "rgba(255,255,255,0.14)",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  undoTxt: { color: "white", fontSize: 13, fontWeight: "700" },
+});
+
+// ─── Main Screen ─────────────────────────────────────────────
+export default function Home() {
+  const {
+    habits,
+    loading,
+    completeHabit,
+    uncompleteHabit,
+    addCigarette,
+    addWaterCup,
+    addSweetItem,
+    addHabitCount,
+    removeHabit,
+  } = useHabits();
+  const { t } = useLanguage();
+  const { user } = useAuth();
+  const {
+    xp,
+    level,
+    rank,
+    progress: xpProgress,
+    xpToNext,
+    addXP,
+  } = useGamification();
+  const { mood, setMood } = useMood();
+  const [tipText, setTipText] = useState(null);
+  const [undoState, setUndoState] = useState(null);
+  const [moodCount, setMoodCount] = useState(0); // ← NEW
+
+  const loadMoodProgress = () => {
+    getTodayMoods().then((moods) => {
+      setMoodCount(moods.length);
+      if (moods.length === 0) setMood(null);
+    });
+  };
+
+  // Reload mood count every time screen comes into focus
+  useFocusEffect(useCallback(loadMoodProgress, []));
+
+  // Restore tip on mount if mood already set from storage
+  useEffect(() => {
+    if (mood !== null && tipText === null) {
+      const tips = MOOD_TIPS[mood];
+      setTipText(tips[Math.floor(Math.random() * tips.length)]);
+    }
+  }, [mood]);
+
+  const completedToday = habits.filter(
+    (h) => h.lastCompletedDate === TODAY,
+  ).length;
+  const {
+    thisWeekDone,
+    target: weekTarget,
+    doneDates: challengeDates,
+    markStreakToday,
+    markChallengeToday,
+    userStreak,
+  } = useWeeklyChallenge();
+  const [showLevels, setShowLevels] = useState(false);
+
+  const rawName = user?.identifier || "Friend";
+  const baseName =
+    rawName === "guest"
+      ? "Friend"
+      : rawName.includes("@")
+        ? rawName.split("@")[0]
+        : rawName;
+  const userName = baseName.charAt(0).toUpperCase() + baseName.slice(1);
+
+  const handleSelectMood = async (v) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); // ← NEW
+
+    setMood(v);
+
+    await saveMood(MOODS[v - 1], v);
+    loadMoodProgress(); // ← NEW — refresh check-in count
+
+    const tips = MOOD_TIPS[v];
+    setTipText(tips[Math.floor(Math.random() * tips.length)]);
+  };
+
+  const showUndo = (id, name) => {
+    setUndoState((prev) => {
+      if (prev?.timeout) clearTimeout(prev.timeout);
+      const timeout = setTimeout(() => setUndoState(null), 4000);
+      return { id, name, timeout };
+    });
+  };
+
+  const handleUndo = async () => {
+    if (!undoState) return;
+    clearTimeout(undoState.timeout);
+    await uncompleteHabit(undoState.id);
+    setUndoState(null);
+  };
+
+  const handleComplete = async (index) => {
+    const h = habits[index];
+    if (!h || h.lastCompletedDate === TODAY) return;
+    const id = h?.id ?? index;
+    await completeHabit(id);
+    await addXP(10);
+    markStreakToday();
+    showUndo(id, h.name);
+    if (completedToday + 1 === habits.length && habits.length > 0) {
+      await addXP(50);
+      markChallengeToday();
+      Alert.alert("🎉 Combo Bonus!", "All habits completed! +50 XP earned!");
+    }
+  };
+
+  const handleAddCount = async (index) => {
+    const h = habits[index];
+    if (!h) return;
+    const id = h?.id ?? index;
+    const wasComplete = h.lastCompletedDate === TODAY;
+    const prevCount = h.countDate === TODAY ? h.countToday || 0 : 0;
+    const goal = getCountGoal(h) ?? 1;
+    await addHabitCount(id);
+    if (!wasComplete && prevCount + 1 >= goal) {
+      await addXP(10);
+      markStreakToday();
+      showUndo(id, h.name);
+      if (completedToday + 1 === habits.length && habits.length > 0) {
+        await addXP(50);
+        markChallengeToday();
+        Alert.alert("🎉 Combo Bonus!", "All habits completed! +50 XP earned!");
+      }
+    }
+  };
+
+  const handleAddWater = async (index, amount) => {
+    const h = habits[index];
+    if (!h) return;
+    const today = new Date().toDateString();
+    const currentMl = h.waterDate === today ? h.waterTodayMl || 0 : 0;
+    const newMl = currentMl + amount;
+    const goal = parseInt(h.params?.dailyGoal || 2000);
+    const willComplete = newMl >= goal && h.lastCompletedDate !== today;
+    await addWaterCup(h?.id ?? index, amount);
+    if (willComplete) {
+      await addXP(10);
+      markStreakToday();
+      if (completedToday + 1 === habits.length && habits.length > 0) {
+        await addXP(50);
+        markChallengeToday();
+        Alert.alert("🎉 Combo Bonus!", "All habits completed! +50 XP earned!");
+      }
+    }
+  };
+
+  const handleAddSweet = async (index) => {
+    const h = habits[index];
+    if (h) await addSweetItem(h?.id ?? index);
+  };
+  const handleAddCigarette = async (index) => {
+    const h = habits[index];
+    if (h) await addCigarette(h?.id ?? index);
+  };
+  const handleEdit = (habit, index) =>
+    router.push({
+      pathname: "/habitDetails",
+      params: { habitName: habit.name, habitIndex: String(index) },
+    });
+  const handleDelete = async (id) => removeHabit(id);
+
+  const renderCard = (habit, index) => {
+    const id = habit.id ?? index;
+    let inner;
+    if (isWater(habit))
+      inner = (
+        <WaterCard
+          habit={habit}
+          index={index}
+          onAddWater={handleAddWater}
+          onEdit={handleEdit}
+        />
+      );
+    else if (isSugar(habit))
+      inner = (
+        <SugarCard
+          habit={habit}
+          index={index}
+          onComplete={handleComplete}
+          onAddSweet={handleAddSweet}
+          onEdit={handleEdit}
+        />
+      );
+    else if (isSmoking(habit))
+      inner = (
+        <SmokingCard
+          habit={habit}
+          index={index}
+          onComplete={handleComplete}
+          onAddCigarette={handleAddCigarette}
+          onEdit={handleEdit}
+        />
+      );
+    else if (isCountable(habit))
+      inner = (
+        <CountCard
+          habit={habit}
+          index={index}
+          onComplete={handleComplete}
+          onAddCount={handleAddCount}
+          onEdit={handleEdit}
+        />
+      );
+    else
+      inner = (
+        <HabitCard
+          habit={habit}
+          index={index}
+          onComplete={handleComplete}
+          onEdit={handleEdit}
+        />
+      );
+
+    return (
+      <SwipeableCard
+        key={habit.name + index}
+        habitId={id}
+        habitName={habit.name}
+        onDelete={handleDelete}
+      >
+        {inner}
+      </SwipeableCard>
+    );
+  };
+
+  if (loading) {
+    return (
+      <LinearGradient
+        colors={["#f0e6ff", "#fde8f0", "#fef3d0"]}
+        style={styles.loadingContainer}
+      >
+        <ActivityIndicator size="large" color="#7C3AED" />
+      </LinearGradient>
+    );
+  }
+
+  return (
+    <LinearGradient
+      colors={["#f0e6ff", "#fde8f0", "#fef3d0"]}
+      style={styles.container}
+    >
+      <LevelsModal
+        visible={showLevels}
+        onClose={() => setShowLevels(false)}
+        currentLevel={level}
+      />
+      <UndoSnackbar
+        visible={undoState !== null}
+        habitName={undoState?.name}
+        onUndo={handleUndo}
+      />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <HeaderCard
+          userName={userName}
+          habits={habits}
+          completedToday={completedToday}
+          xp={xp}
+          level={level}
+          rank={rank}
+          xpProgress={xpProgress}
+          xpToNext={xpToNext}
+          streak={userStreak}
+          onAddHabit={() => router.push("/(tabs)/habits")}
+          onPressRank={() => setShowLevels(true)}
+        />
+
+        {/* MoodPicker now receives moodCount prop */}
+        <MoodPicker
+          mood={mood}
+          onSelectMood={handleSelectMood}
+          userName={userName}
+          moodCount={moodCount}
+        />
+
+        {habits.length > 0 ? (
+          <>
+            <Text style={styles.section}>{t("habits_section")}</Text>
+            {habits.map((habit, index) => renderCard(habit, index))}
+          </>
+        ) : (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>{t("no_habits_title")}</Text>
+            <Text style={styles.emptySubtitle}>{t("no_habits_subtitle")}</Text>
+          </View>
+        )}
+
+        {/* 2-column grid: Weekly Challenge + Tip */}
+        <View style={styles.grid}>
+          <WeeklyChallengeCard
+            thisWeekDone={thisWeekDone}
+            target={weekTarget}
+            challengeDates={challengeDates}
+          />
+          <TipCard tip={tipText} />
+        </View>
+
+        <View style={{ height: 120 }} />
+      </ScrollView>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
+  content: { alignItems: "center", paddingTop: 64, paddingBottom: 20 },
+  section: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#9B72CF",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+    alignSelf: "flex-start",
+    marginLeft: "4%",
+    marginBottom: 10,
+  },
+  empty: {
+    marginTop: 10,
+    alignItems: "center",
+    paddingHorizontal: 30,
+    width: "100%",
+    marginBottom: 16,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: "#1C1028",
+    textAlign: "center",
+    letterSpacing: -0.3,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    color: "#9B72CF",
+    marginTop: 8,
+    textAlign: "center",
+    lineHeight: 22,
+  },
+  grid: {
+    flexDirection: "row",
+    width: "92%",
+    gap: 12,
+    marginTop: 8,
+    marginBottom: 4,
+    alignItems: "stretch",
+  },
+});
