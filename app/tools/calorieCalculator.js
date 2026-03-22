@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ScrollView,
@@ -18,40 +18,43 @@ import {
   getMoodInfo,
   getPhaseAdvice,
 } from "../../utils/cycleCalculations";
-
-const ACTIVITY_LEVELS = [
-  {
-    key: "sedentary",
-    label: "Sedentary",
-    description: "Little/no exercise",
-    emoji: "🛋️",
-    multiplier: 1.2,
-  },
-  {
-    key: "light",
-    label: "Light",
-    description: "1-3 days/week",
-    emoji: "🚶",
-    multiplier: 1.375,
-  },
-  {
-    key: "moderate",
-    label: "Moderate",
-    description: "3-5 days/week",
-    emoji: "🏃",
-    multiplier: 1.55,
-  },
-  {
-    key: "active",
-    label: "Active",
-    description: "6-7 days/week",
-    emoji: "💪",
-    multiplier: 1.725,
-  },
-];
+import { useLanguage } from "../../context/LanguageContext";
 
 export default function CalorieCalculator() {
   const router = useRouter();
+  const { fromHabit } = useLocalSearchParams();
+  const { t } = useLanguage();
+
+  const ACTIVITY_LEVELS = [
+    {
+      key: "sedentary",
+      label: t("cal_sedentary"),
+      description: t("cal_sedentary_desc"),
+      emoji: "🛋️",
+      multiplier: 1.2,
+    },
+    {
+      key: "light",
+      label: t("cal_light"),
+      description: t("cal_light_desc"),
+      emoji: "🚶",
+      multiplier: 1.375,
+    },
+    {
+      key: "moderate",
+      label: t("cal_moderate"),
+      description: t("cal_moderate_desc"),
+      emoji: "🏃",
+      multiplier: 1.55,
+    },
+    {
+      key: "active",
+      label: t("cal_active"),
+      description: t("cal_active_desc"),
+      emoji: "💪",
+      multiplier: 1.725,
+    },
+  ];
 
   const [unit, setUnit] = useState("metric");
   const [weight, setWeight] = useState("");
@@ -153,15 +156,30 @@ export default function CalorieCalculator() {
     setGain(finalMaintenance + 300);
   };
 
-  const getBmiStatus = (value) => {
-    if (value < 18.5) return { label: "Underweight", color: "#3B82F6" };
-    if (value < 25) return { label: "Normal weight", color: "#10B981" };
-    if (value < 30) return { label: "Overweight", color: "#F59E0B" };
-    return { label: "Obese", color: "#EF4444" };
+  const saveAndReturn = async () => {
+    if (!maintenance) return;
+    try {
+      await AsyncStorage.setItem(
+        "calorieGoal",
+        JSON.stringify({ maintenance, loss, gain, savedAt: new Date().toISOString() }),
+      );
+    } catch (e) {}
+    if (fromHabit) {
+      router.replace({ pathname: "/habitDetails", params: { habitName: fromHabit } });
+    } else {
+      router.back();
+    }
   };
 
-  const weightLabel = unit === "imperial" ? "Weight (lbs)" : "Weight (kg)";
-  const heightLabel = unit === "imperial" ? "Height (in)" : "Height (cm)";
+  const getBmiStatus = (value) => {
+    if (value < 18.5) return { label: t("cal_underweight"), color: "#3B82F6" };
+    if (value < 25) return { label: t("cal_normal_weight"), color: "#10B981" };
+    if (value < 30) return { label: t("cal_overweight"), color: "#F59E0B" };
+    return { label: t("cal_obese"), color: "#EF4444" };
+  };
+
+  const weightLabel = unit === "imperial" ? t("weight_lbs") : t("weight_kg");
+  const heightLabel = unit === "imperial" ? t("cal_height_label_in") : t("cal_height_label");
 
   return (
     <LinearGradient
@@ -178,10 +196,10 @@ export default function CalorieCalculator() {
           onPress={() => router.back()}
         >
           <Ionicons name="chevron-back" size={22} color="#A855F7" />
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{t("back")}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>🔥 Calorie Calculator</Text>
+        <Text style={styles.title}>🔥 {t("cal_calc_title")}</Text>
 
         {/* Unit toggle */}
         <View style={styles.toggleRow}>
@@ -195,7 +213,7 @@ export default function CalorieCalculator() {
                 unit === "metric" && styles.toggleTextActive,
               ]}
             >
-              Metric (kg/cm)
+              {t("cal_metric")}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -211,14 +229,14 @@ export default function CalorieCalculator() {
                 unit === "imperial" && styles.toggleTextActive,
               ]}
             >
-              Imperial (lbs/in)
+              {t("cal_imperial")}
             </Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.card}>
           {/* Gender toggle */}
-          <Text style={styles.label}>Gender</Text>
+          <Text style={styles.label}>{t("cal_gender_label")}</Text>
           <View style={styles.genderRow}>
             <TouchableOpacity
               style={[
@@ -275,7 +293,7 @@ export default function CalorieCalculator() {
           />
 
           {/* Age */}
-          <Text style={styles.label}>Age</Text>
+          <Text style={styles.label}>{t("age_label")}</Text>
           <TextInput
             style={styles.input}
             keyboardType="numeric"
@@ -285,7 +303,7 @@ export default function CalorieCalculator() {
           />
 
           {/* Activity level */}
-          <Text style={styles.label}>Activity Level</Text>
+          <Text style={styles.label}>{t("cal_activity_level")}</Text>
           <View style={styles.activityGrid}>
             {ACTIVITY_LEVELS.map((level) => (
               <TouchableOpacity
@@ -318,7 +336,7 @@ export default function CalorieCalculator() {
           </View>
 
           <TouchableOpacity style={styles.button} onPress={calculateCalories}>
-            <Text style={styles.buttonText}>Calculate</Text>
+            <Text style={styles.buttonText}>{t("calculate")}</Text>
           </TouchableOpacity>
         </View>
 
@@ -326,23 +344,17 @@ export default function CalorieCalculator() {
         {gender === "female" && !cyclePhase && (
           <View style={styles.cyclePrompt}>
             <Text style={styles.cyclePromptTitle}>
-              🌸 Your body isn't the same every day
+              {t("cal_cycle_prompt_title")}
             </Text>
             <Text style={styles.cyclePromptText}>
-              Throughout your cycle, your hormone levels shift — and so do your
-              energy needs. During the Luteal phase (the week before your
-              period), your body naturally burns more calories and cravings
-              increase.{"\n\n"}
-              Link your Cycle Tracker and this calculator will automatically
-              show you the right number for where you are in your cycle. No
-              guessing, just numbers that actually make sense for your body.
+              {t("cal_cycle_prompt_text")}
             </Text>
             <TouchableOpacity
               style={styles.cyclePromptBtn}
               onPress={() => router.push("/tools/cycleTracker")}
             >
               <Text style={styles.cyclePromptBtnText}>
-                🌸 Set up Cycle Tracker →
+                {t("cal_cycle_prompt_btn")}
               </Text>
             </TouchableOpacity>
           </View>
@@ -353,7 +365,7 @@ export default function CalorieCalculator() {
           <View style={styles.cycleConnected}>
             <Ionicons name="checkmark-circle" size={16} color="#10B981" />
             <Text style={styles.cycleConnectedText}>
-              Cycle Tracker connected · adjusting for {cyclePhase} phase
+              {t("cal_cycle_connected").replace("{{phase}}", cyclePhase)}
             </Text>
           </View>
         )}
@@ -379,7 +391,7 @@ export default function CalorieCalculator() {
                       </Text>
                       <View style={styles.cycleAdjRow}>
                         <Text style={styles.cycleAdjLabel}>
-                          Calorie adjustment
+                          {t("cal_adjustment")}
                         </Text>
                         <Text
                           style={[
@@ -389,7 +401,7 @@ export default function CalorieCalculator() {
                         >
                           {adjustment > 0
                             ? `+${adjustment} kcal`
-                            : "None this phase"}
+                            : t("cal_no_adjustment")}
                         </Text>
                       </View>
                     </View>
@@ -409,7 +421,7 @@ export default function CalorieCalculator() {
                     ]}
                   >
                     <Text style={styles.resultCardTitle}>
-                      BMI · Body Mass Index
+                      {t("cal_bmi_title")}
                     </Text>
                     <Text
                       style={[styles.resultCardKcal, { color: status.color }]}
@@ -425,8 +437,7 @@ export default function CalorieCalculator() {
                       {status.label}
                     </Text>
                     <Text style={[styles.resultCardSub, { marginTop: 6 }]}>
-                      Underweight &lt;18.5 · Normal 18.5–24.9 · Overweight
-                      25–29.9 · Obese ≥30
+                      {t("cal_bmi_scale")}
                     </Text>
                   </View>
                 );
@@ -434,32 +445,32 @@ export default function CalorieCalculator() {
 
             {/* Maintenance card */}
             <View style={[styles.resultCard, { borderLeftColor: "#A855F7" }]}>
-              <Text style={styles.resultCardTitle}>Maintenance</Text>
+              <Text style={styles.resultCardTitle}>{t("cal_maintenance")}</Text>
               <Text style={styles.resultCardKcal}>{maintenance} kcal</Text>
               <Text style={styles.resultCardSub}>
-                Calories to stay at your current weight
+                {t("cal_maintenance_desc")}
               </Text>
             </View>
 
             {/* Weight Loss card */}
             <View style={[styles.resultCard, { borderLeftColor: "#EC4899" }]}>
-              <Text style={styles.resultCardTitle}>Weight Loss</Text>
+              <Text style={styles.resultCardTitle}>{t("cal_weight_loss")}</Text>
               <Text style={[styles.resultCardKcal, { color: "#EC4899" }]}>
                 {loss} kcal
               </Text>
               <Text style={styles.resultCardSub}>
-                -400 kcal deficit for steady fat loss
+                {t("cal_weight_loss_desc")}
               </Text>
             </View>
 
             {/* Weight Gain card */}
             <View style={[styles.resultCard, { borderLeftColor: "#F59E0B" }]}>
-              <Text style={styles.resultCardTitle}>Weight Gain</Text>
+              <Text style={styles.resultCardTitle}>{t("cal_weight_gain")}</Text>
               <Text style={[styles.resultCardKcal, { color: "#D97706" }]}>
                 {gain} kcal
               </Text>
               <Text style={styles.resultCardSub}>
-                +300 kcal surplus for lean muscle gain
+                {t("cal_weight_gain_desc")}
               </Text>
             </View>
           </View>
@@ -468,16 +479,22 @@ export default function CalorieCalculator() {
         {/* Formula info */}
         {maintenance !== null && (
           <View style={styles.formulaCard}>
-            <Text style={styles.formulaTitle}>📐 How it's calculated</Text>
+            <Text style={styles.formulaTitle}>{t("cal_formula_title")}</Text>
             <Text style={styles.formulaText}>
-              BMR (Mifflin-St Jeor):{"\n"}
-              {"  "}Female: (10 × kg) + (6.25 × cm) − (5 × age) − 161{"\n"}
-              {"  "}Male: (10 × kg) + (6.25 × cm) − (5 × age) + 5{"\n\n"}
-              TDEE = BMR × Activity multiplier{"\n"}
-              {"  "}Sedentary ×1.2 · Light ×1.375 · Moderate ×1.55 · Active
-              ×1.725
+              {t("cal_formula_text")}
             </Text>
           </View>
+        )}
+
+        {maintenance !== null && (
+          <TouchableOpacity style={styles.saveReturnBtn} onPress={saveAndReturn}>
+            <Ionicons name="checkmark-circle" size={20} color="white" />
+            <Text style={styles.saveReturnTxt}>
+              {fromHabit
+                ? t("cal_save_return_habit").replace("{{habit}}", fromHabit)
+                : t("cal_save_return")}
+            </Text>
+          </TouchableOpacity>
         )}
 
         <View style={{ height: 40 }} />
@@ -673,6 +690,25 @@ const styles = StyleSheet.create({
     color: "white",
     fontWeight: "700",
     fontSize: 16,
+  },
+
+  saveReturnBtn: {
+    width: "100%",
+    backgroundColor: "#7C3AED",
+    borderRadius: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  saveReturnTxt: {
+    color: "white",
+    fontSize: 15,
+    fontWeight: "700",
   },
 
   resultsSection: {

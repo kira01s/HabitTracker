@@ -1,7 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import {
+  Alert,
   Dimensions,
   ScrollView,
   StyleSheet,
@@ -11,69 +13,95 @@ import {
 } from "react-native";
 
 import { useHabits } from "../../context/HabitContext";
+import { useLanguage } from "../../context/LanguageContext";
+import { getMoodInfo, getPhaseAdvice } from "../../utils/cycleCalculations";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const CELL_SIZE = Math.floor((SCREEN_WIDTH - 48) / 7);
+const CELL_SIZE = Math.floor((SCREEN_WIDTH * 0.92 - 32) / 7);
 
-const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-const DAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"];
-
-// ─── Status colors ────────────────────────────────────────────
 const STATUS_COLOR = {
-  done: "#22C55E",
-  partial: "#FCD34D",
-  empty: "#EDE9FE",
-  future: "#F3F4F6",
+  done: "#10B981",
+  partial: "#FDBA74",
+  empty: "#DDD6FE",
+  future: "#F5F5F5",
 };
+
+// Cycle phase colors — distinct from each other and from habit status colors
+// Done=green, Partial=orange → Menstrual=red, Follicular=cyan, Ovulation=yellow, Luteal=purple
+const PHASE_CONFIG = {
+  Menstrual: { color: "#FB7185", emoji: "🌸", label: "Menstrual" },
+  Follicular: { color: "#67E8F9", emoji: "🌱", label: "Follicular" },
+  Ovulation:  { color: "#FDE047", emoji: "✨", label: "Ovulation" },
+  Luteal:     { color: "#A78BFA", emoji: "🌙", label: "Luteal" },
+};
+
+function getCycleDayInfo(date, cycleStartDate, menstrualDays = 5) {
+  if (!cycleStartDate) return null;
+  const start = new Date(cycleStartDate);
+  start.setHours(0, 0, 0, 0);
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  const diffDays = Math.floor((d - start) / 86400000);
+  if (diffDays < 0) return null;
+  const dayInCycle = (diffDays % 28) + 1;
+  let phase;
+  if (dayInCycle <= menstrualDays) phase = "Menstrual";
+  else if (dayInCycle <= 13) phase = "Follicular";
+  else if (dayInCycle <= 16) phase = "Ovulation";
+  else phase = "Luteal";
+  return { dayInCycle, phase, ...PHASE_CONFIG[phase] };
+}
 
 export default function Calendar() {
   const { habits } = useHabits();
+  const { t } = useLanguage();
+  const MONTH_NAMES = t("months");
+  const DAY_LABELS = t("cal_day_labels");
   const [calendarLog, setCalendarLog] = useState({});
+  const [cycleStartDate, setCycleStartDate] = useState(null);
+  const [menstrualDays, setMenstrualDays] = useState(5);
+  const [isFemale, setIsFemale] = useState(false);
   const [displayDate, setDisplayDate] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [selectedDay, setSelectedDay] = useState(null);
 
-  useEffect(() => {
-    AsyncStorage.getItem("calendarLog")
-      .then((val) => {
-        if (val) setCalendarLog(JSON.parse(val));
-      })
-      .catch(() => {});
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      AsyncStorage.multiGet(["calendarLog", "cycleData", "userHealthData"])
+        .then((pairs) => {
+          pairs.forEach(([key, val]) => {
+            if (key === "calendarLog" && val) setCalendarLog(JSON.parse(val));
+            if (key === "cycleData" && val) {
+              const parsed = JSON.parse(val);
+              if (parsed?.date) setCycleStartDate(parsed.date);
+              if (parsed?.menstrualDays) setMenstrualDays(parsed.menstrualDays);
+            }
+            if (key === "userHealthData" && val) {
+              const parsed = JSON.parse(val);
+              setIsFemale(parsed?.gender === "female");
+            }
+          });
+        })
+        .catch(() => {});
+    }, []),
+  );
 
   const todayStr = new Date().toDateString();
   const year = displayDate.getFullYear();
   const month = displayDate.getMonth();
 
-  // First day the user had any activity — days before this show as grey, not missed
   const firstActiveDate = (() => {
     const keys = Object.keys(calendarLog);
-    if (!keys.length) return new Date(); // no history yet → only today onwards
-    const dates = keys.map((k) => new Date(k)).sort((a, b) => a - b);
-    return dates[0];
+    if (!keys.length) return new Date();
+    return keys.map((k) => new Date(k)).sort((a, b) => a - b)[0];
   })();
 
-  // First weekday of month, Monday-based (Mon=0 … Sun=6)
   const rawFirst = new Date(year, month, 1).getDay();
   const offset = rawFirst === 0 ? 6 : rawFirst - 1;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-  // Build flat cell array: null = padding, number = day
   const cells = [
     ...Array(offset).fill(null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
@@ -84,9 +112,7 @@ export default function Calendar() {
     const key = d.toDateString();
     const isToday = key === todayStr;
     const isFuture = d > new Date();
-
     if (isFuture && !isToday) return "future";
-    // Before user's first active day → grey (not missed)
     if (d < firstActiveDate && !isToday) return "future";
     const entry = calendarLog[key];
     if (!entry || entry.total === 0) return "empty";
@@ -95,96 +121,139 @@ export default function Calendar() {
     return "empty";
   };
 
-  // Streak: count consecutive "done" days ending at today
-  const computeStreak = () => {
-    let streak = 0;
-    const d = new Date();
-    while (true) {
-      if (d < firstActiveDate) break; // don't count days before user started
-      const key = d.toDateString();
-      const entry = calendarLog[key];
-      if (!entry || entry.total === 0 || entry.done < entry.total) break;
-      streak++;
-      d.setDate(d.getDate() - 1);
-    }
-    return streak;
+  const todayCycleInfo = cycleStartDate ? getCycleDayInfo(new Date(), cycleStartDate, menstrualDays) : null;
+  const rawCycleDay = cycleStartDate
+    ? Math.floor((new Date() - new Date(cycleStartDate)) / 86400000) + 1
+    : 0;
+  const isOverdue = rawCycleDay > 31;
+  const daysOverdue = isOverdue ? rawCycleDay - 28 : 0;
+  const daysUntilNextPeriod = todayCycleInfo && !isOverdue
+    ? 28 - todayCycleInfo.dayInCycle + 1
+    : null;
+
+  const logPeriodStart = () => {
+    Alert.alert(
+      t("cycle_start_alert_title"),
+      t("cycle_start_alert_msg"),
+      [
+        { text: t("cancel"), style: "cancel" },
+        {
+          text: t("cycle_confirm"),
+          style: "default",
+          onPress: async () => {
+            const iso = new Date().toISOString().split("T")[0];
+            await AsyncStorage.setItem("cycleData", JSON.stringify({ date: iso }));
+            setCycleStartDate(iso);
+          },
+        },
+      ],
+    );
   };
-  const streak = computeStreak();
+
+  const logStillGoing = () => {
+    Alert.alert(
+      t("cycle_still_going_title"),
+      t("cycle_still_going_msg"),
+      [{ text: t("ok") }],
+    );
+  };
+
+  const extendMenstrual = async () => {
+    const newDays = Math.min(menstrualDays + 1, 10);
+    setMenstrualDays(newDays);
+    const iso = cycleStartDate;
+    await AsyncStorage.setItem("cycleData", JSON.stringify({ date: iso, menstrualDays: newDays }));
+  };
+
+  const deleteCycle = () => {
+    Alert.alert(
+      t("cycle_delete_title"),
+      t("cycle_delete_msg"),
+      [
+        { text: t("cancel"), style: "cancel" },
+        {
+          text: t("delete"),
+          style: "destructive",
+          onPress: async () => {
+            await AsyncStorage.removeItem("cycleData");
+            setCycleStartDate(null);
+            setMenstrualDays(5);
+          },
+        },
+      ],
+    );
+  };
 
   const prevMonth = () => setDisplayDate(new Date(year, month - 1, 1));
   const nextMonth = () => setDisplayDate(new Date(year, month + 1, 1));
+  const handleDayPress = (day) => setSelectedDay((prev) => (prev === day ? null : day));
 
-  const handleDayPress = (day) => {
-    setSelectedDay((prev) => (prev === day ? null : day));
-  };
-
-  // Detail for selected day
-  const selectedKey = selectedDay
-    ? new Date(year, month, selectedDay).toDateString()
-    : null;
+  const selectedKey = selectedDay ? new Date(year, month, selectedDay).toDateString() : null;
   const selectedEntry = selectedKey ? calendarLog[selectedKey] : null;
+  const selectedCycleInfo = selectedDay
+    ? getCycleDayInfo(new Date(year, month, selectedDay), cycleStartDate, menstrualDays)
+    : null;
+
+  let allDone = 0, partial = 0, missed = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const s = getDayStatus(d);
+    if (s === "done") allDone++;
+    else if (s === "partial") partial++;
+    else if (s === "empty") missed++;
+  }
+  const totalTracked = allDone + partial + missed || 1;
+  const completionRate = Math.round((allDone / totalTracked) * 100);
 
   return (
-    <LinearGradient
-      colors={["#f0e6ff", "#fde8f0", "#fef3d0"]}
-      style={styles.container}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* ── Header ── */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={prevMonth}
-            style={styles.navBtn}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.navArrow}>‹</Text>
-          </TouchableOpacity>
-          <Text style={styles.monthTitle}>
-            {MONTH_NAMES[month]} {year}
-          </Text>
-          <TouchableOpacity
-            onPress={nextMonth}
-            style={styles.navBtn}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.navArrow}>›</Text>
-          </TouchableOpacity>
-        </View>
+    <LinearGradient colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]} style={styles.container}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
 
-        {/* ── Streak pill ── */}
-        <View style={styles.streakPill}>
-          <Text style={styles.streakTxt}>🔥 {streak} day streak</Text>
+        {/* ── Page title ── */}
+        <View style={styles.pageHeader}>
+          <Text style={styles.pageTitle}>{t("cal_title")}</Text>
+          <Text style={styles.pageSubtitle}>{t("cal_subtitle")}</Text>
         </View>
 
         {/* ── Calendar card ── */}
         <View style={styles.calCard}>
+          {/* Month navigation */}
+          <View style={styles.monthNav}>
+            <TouchableOpacity onPress={prevMonth} style={styles.navBtn} activeOpacity={0.7}>
+              <Text style={styles.navArrow}>‹</Text>
+            </TouchableOpacity>
+            <View style={styles.monthTitleWrap}>
+              <Text style={styles.monthTitle}>{MONTH_NAMES[month]}</Text>
+              <Text style={styles.yearTxt}>{year}</Text>
+            </View>
+            <TouchableOpacity onPress={nextMonth} style={styles.navBtn} activeOpacity={0.7}>
+              <Text style={styles.navArrow}>›</Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Weekday labels */}
           <View style={styles.weekRow}>
             {DAY_LABELS.map((d, i) => (
-              <Text key={i} style={[styles.weekLabel, { width: CELL_SIZE }]}>
-                {d}
-              </Text>
+              <Text key={i} style={[styles.weekLabel, { width: CELL_SIZE }]}>{d}</Text>
             ))}
           </View>
 
           {/* Day grid */}
           <View style={styles.grid}>
             {cells.map((day, i) => {
-              if (!day)
+              if (!day) {
                 return (
                   <View
                     key={`pad-${i}`}
-                    style={{ width: CELL_SIZE, height: CELL_SIZE }}
+                    style={{ width: CELL_SIZE, height: CELL_SIZE + 10 }}
                   />
                 );
+              }
 
               const status = getDayStatus(day);
               const dayKey = new Date(year, month, day).toDateString();
               const isToday = dayKey === todayStr;
               const isSel = selectedDay === day;
+              const cycleInfo = getCycleDayInfo(new Date(year, month, day), cycleStartDate, menstrualDays);
 
               return (
                 <TouchableOpacity
@@ -192,28 +261,32 @@ export default function Calendar() {
                   onPress={() => handleDayPress(day)}
                   activeOpacity={0.75}
                 >
-                  <View
-                    style={[
-                      styles.dayCell,
-                      {
-                        width: CELL_SIZE,
-                        height: CELL_SIZE,
-                        backgroundColor: STATUS_COLOR[status],
-                      },
-                      isToday && styles.todayRing,
-                      isSel && styles.selectedRing,
-                    ]}
-                  >
-                    <Text
+                  <View style={[styles.dayCellWrap, { width: CELL_SIZE }]}>
+                    <View
                       style={[
-                        styles.dayNum,
-                        status === "done" && styles.dayNumDone,
-                        status === "partial" && styles.dayNumPartial,
-                        isToday && styles.dayNumToday,
+                        styles.dayCell,
+                        { backgroundColor: STATUS_COLOR[status] },
+                        isToday && styles.todayRing,
+                        isSel && styles.selectedRing,
                       ]}
                     >
-                      {day}
-                    </Text>
+                      <Text
+                        style={[
+                          styles.dayNum,
+                          status === "done" && styles.dayNumDone,
+                          status === "partial" && styles.dayNumPartial,
+                          isToday && styles.dayNumToday,
+                        ]}
+                      >
+                        {day}
+                      </Text>
+                    </View>
+                    {/* Cycle phase dot — females only */}
+                    {isFemale && (cycleInfo ? (
+                      <View style={[styles.cycleDot, { backgroundColor: cycleInfo.color }]} />
+                    ) : (
+                      <View style={styles.cycleDotEmpty} />
+                    ))}
                   </View>
                 </TouchableOpacity>
               );
@@ -221,108 +294,224 @@ export default function Calendar() {
           </View>
         </View>
 
+        {/* ── Cycle tracker card (females only) ── */}
+        {isFemale && (!cycleStartDate ? (
+          /* No cycle logged yet */
+          <View style={styles.cycleCard}>
+            <Text style={styles.cycleCardBigEmoji}>🌸</Text>
+            <Text style={styles.cycleCardTitle}>{t("cycle_track_title")}</Text>
+            <Text style={styles.cycleCardDesc}>{t("cycle_track_desc")}</Text>
+            <TouchableOpacity style={styles.cycleCardBtn} onPress={logPeriodStart} activeOpacity={0.8}>
+              <Text style={styles.cycleCardBtnTxt}>{t("cycle_period_start_btn")}</Text>
+            </TouchableOpacity>
+          </View>
+
+        ) : isOverdue ? (
+          /* Cycle overdue — period expected but not logged */
+          <View style={[styles.cycleCard, styles.cycleCardOverdue]}>
+            <View style={styles.cycleOverdueRow}>
+              <Text style={styles.cycleOverdueEmoji}>🕐</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cycleOverdueTitle}>{t("cycle_period_expected")}</Text>
+                <Text style={styles.cycleOverdueSub}>
+                  {t("cycle_overdue_msg").replace("{{n}}", daysOverdue)}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.cycleOverdueBtns}>
+              <TouchableOpacity style={styles.cycleOverdueBtnOutline} onPress={logStillGoing} activeOpacity={0.8}>
+                <Text style={styles.cycleOverdueBtnOutlineTxt}>{t("cycle_still_going")}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cycleOverdueBtnFill} onPress={logPeriodStart} activeOpacity={0.8}>
+                <Text style={styles.cycleOverdueBtnFillTxt}>{t("cycle_period_started")}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+        ) : todayCycleInfo ? (
+          /* Cycle active — show phase info */
+          <View style={[styles.cycleCard, { borderTopColor: todayCycleInfo.color, borderTopWidth: 4 }]}>
+            {/* Phase header */}
+            <View style={styles.cyclePhaseRow}>
+              <View style={[styles.cyclePhaseIcon, { backgroundColor: todayCycleInfo.color + "30" }]}>
+                <Text style={styles.cyclePhaseEmoji}>{todayCycleInfo.emoji}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cyclePhaseName}>{t("phase_" + todayCycleInfo.phase.toLowerCase())} {t("cycle_phase_suffix")}</Text>
+                <Text style={styles.cyclePhaseDay}>
+                  {t("cycle_phase_day").replace("{{n}}", todayCycleInfo.dayInCycle)}
+                  {daysUntilNextPeriod && todayCycleInfo.phase !== "Menstrual"
+                    ? `  ·  ${t("cycle_next_period").replace("{{n}}", daysUntilNextPeriod)}`
+                    : ""}
+                </Text>
+              </View>
+            </View>
+
+            {/* Progress bar */}
+            <View style={styles.cycleBarBg}>
+              <View
+                style={[
+                  styles.cycleBarFill,
+                  {
+                    width: `${Math.round((todayCycleInfo.dayInCycle / 28) * 100)}%`,
+                    backgroundColor: todayCycleInfo.color,
+                  },
+                ]}
+              />
+            </View>
+
+            {/* Phase advice */}
+            <Text style={styles.cycleAdvice}>{getPhaseAdvice(todayCycleInfo.phase)}</Text>
+
+            <View style={styles.cycleDivider} />
+
+            {todayCycleInfo.phase === "Menstrual" ? (
+              /* During period */
+              <View style={styles.cycleOverdueBtns}>
+                {todayCycleInfo.dayInCycle >= menstrualDays && (
+                  <TouchableOpacity style={styles.cycleOverdueBtnOutline} onPress={extendMenstrual} activeOpacity={0.8}>
+                    <Text style={styles.cycleOverdueBtnOutlineTxt}>{t("cycle_still_going")}</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity style={styles.cycleDeleteBtn} onPress={deleteCycle} activeOpacity={0.8}>
+                  <Text style={styles.cycleDeleteBtnTxt}>{t("cycle_delete_btn")}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              /* Other phases: allow logging new period */
+              <TouchableOpacity style={styles.cyclePeriodBtn} onPress={logPeriodStart} activeOpacity={0.8}>
+                <Text style={styles.cyclePeriodBtnTxt}>{t("cycle_period_start_btn")}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : null)}
+
         {/* ── Selected day detail ── */}
         {selectedDay && (
           <View style={styles.detailCard}>
+            <Text style={styles.detailDate}>
+              {new Date(year, month, selectedDay).toLocaleDateString("en", {
+                weekday: "long", month: "long", day: "numeric",
+              })}
+            </Text>
+
             {selectedEntry && selectedEntry.total > 0 ? (
-              <>
-                <Text style={styles.detailTitle}>
-                  {new Date(year, month, selectedDay).toLocaleDateString("en", {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                  })}
+              <View style={styles.detailHabitRow}>
+                <View
+                  style={[
+                    styles.detailStatusDot,
+                    {
+                      backgroundColor:
+                        selectedEntry.done >= selectedEntry.total ? "#22C55E" : "#FCD34D",
+                    },
+                  ]}
+                />
+                <Text style={styles.detailTxt}>
+                  {selectedEntry.done} {t("cal_habits_done_of")} {selectedEntry.total} {t("habit_singular")} {t("cal_habits_completed")}
                 </Text>
-                <View style={styles.detailRow}>
-                  <View
-                    style={[
-                      styles.detailDot,
-                      {
-                        backgroundColor:
-                          selectedEntry.done >= selectedEntry.total
-                            ? "#22C55E"
-                            : "#FCD34D",
-                      },
-                    ]}
-                  />
-                  <Text style={styles.detailTxt}>
-                    {selectedEntry.done} of {selectedEntry.total} habit
-                    {selectedEntry.total !== 1 ? "s" : ""} completed
-                  </Text>
-                </View>
                 {selectedEntry.done >= selectedEntry.total && (
-                  <Text style={styles.detailBadge}>Perfect day 🎉</Text>
+                  <Text style={styles.perfectBadge}>{t("cal_perfect_badge")}</Text>
                 )}
-              </>
+              </View>
             ) : (
-              <>
-                <Text style={styles.detailTitle}>
-                  {new Date(year, month, selectedDay).toLocaleDateString("en", {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                  })}
+              <Text style={styles.detailEmpty}>{t("cal_no_habits_day")}</Text>
+            )}
+
+            {selectedCycleInfo && (
+              <View
+                style={[
+                  styles.detailCycleBox,
+                  { backgroundColor: selectedCycleInfo.color + "28" },
+                ]}
+              >
+                <View style={styles.detailCycleTop}>
+                  <Text style={styles.detailCycleEmoji}>{selectedCycleInfo.emoji}</Text>
+                  <View>
+                    <Text style={styles.detailCyclePhase}>
+                      {t("phase_" + selectedCycleInfo.phase.toLowerCase())} {t("cycle_phase_suffix")}
+                    </Text>
+                    <Text style={styles.detailCycleDay}>
+                      {t("cal_day_of_cycle").replace("{{n}}", selectedCycleInfo.dayInCycle)}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.detailCycleMood}>
+                  {getMoodInfo(selectedCycleInfo.phase).mood}
                 </Text>
-                <Text style={styles.detailEmpty}>
-                  No habits logged this day
-                </Text>
-              </>
+              </View>
             )}
           </View>
         )}
 
         {/* ── Legend ── */}
-        <View style={styles.legend}>
-          {[
-            { color: "#22C55E", label: "All done" },
-            { color: "#FCD34D", label: "Partial" },
-            { color: "#EDE9FE", label: "No data" },
-          ].map(({ color, label }) => (
-            <View key={label} style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: color }]} />
-              <Text style={styles.legendLabel}>{label}</Text>
-            </View>
-          ))}
+        <View style={styles.legendCard}>
+          <Text style={styles.legendTitle}>{t("legend_title")}</Text>
+          <View style={styles.legendRow}>
+            {[
+              { color: "#10B981", label: t("legend_all_done") },
+              { color: "#FDBA74", label: t("legend_partial") },
+              { color: "#DDD6FE", label: t("legend_no_data") },
+            ].map(({ color, label }) => (
+              <View key={label} style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: color }]} />
+                <Text style={styles.legendLabel}>{label}</Text>
+              </View>
+            ))}
+          </View>
+
+          {isFemale && cycleStartDate && (
+            <>
+              <View style={styles.legendDivider} />
+              <Text style={styles.legendSubtitle}>{t("legend_cycle_phases")}</Text>
+              <View style={styles.legendRow}>
+                {Object.entries(PHASE_CONFIG).map(([phase, cfg]) => (
+                  <View key={phase} style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: cfg.color }]} />
+                    <Text style={styles.legendLabel}>{t("phase_" + phase.toLowerCase())}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
         </View>
 
         {/* ── Month summary ── */}
         <View style={styles.summaryCard}>
-          <Text style={styles.summaryTitle}>This month</Text>
+          <Text style={styles.summaryTitle}>{t("cal_this_month")}</Text>
+
+          <View style={styles.progressBarRow}>
+            <View style={styles.progressBarBg}>
+              <View
+                style={[
+                  styles.progressBarFill,
+                  { width: `${completionRate}%` },
+                ]}
+              />
+            </View>
+            <Text style={styles.progressPct}>{completionRate}%</Text>
+          </View>
+
           <View style={styles.summaryRow}>
-            {(() => {
-              let allDone = 0,
-                partial = 0;
-              for (let d = 1; d <= daysInMonth; d++) {
-                const s = getDayStatus(d);
-                if (s === "done") allDone++;
-                if (s === "partial") partial++;
-              }
-              const today = new Date();
-              const pastDays =
-                year < today.getFullYear() || month < today.getMonth()
-                  ? daysInMonth
-                  : today.getDate();
-              return (
-                <>
-                  <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>{allDone}</Text>
-                    <Text style={styles.summaryLbl}>Perfect days</Text>
-                  </View>
-                  <View style={styles.summaryDiv} />
-                  <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>{partial}</Text>
-                    <Text style={styles.summaryLbl}>Partial days</Text>
-                  </View>
-                  <View style={styles.summaryDiv} />
-                  <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>
-                      {Math.max(0, pastDays - allDone - partial)}
-                    </Text>
-                    <Text style={styles.summaryLbl}>Missed days</Text>
-                  </View>
-                </>
-              );
-            })()}
+            <View style={styles.summaryItem}>
+              <View style={[styles.summaryBubble, { backgroundColor: "#DCFCE7" }]}>
+                <Text style={[styles.summaryNum, { color: "#16A34A" }]}>{allDone}</Text>
+              </View>
+              <Text style={styles.summaryLbl}>{t("cal_perfect_days")}</Text>
+            </View>
+            <View style={styles.summaryDiv} />
+            <View style={styles.summaryItem}>
+              <View style={[styles.summaryBubble, { backgroundColor: "#FEF9C3" }]}>
+                <Text style={[styles.summaryNum, { color: "#CA8A04" }]}>{partial}</Text>
+              </View>
+              <Text style={styles.summaryLbl}>{t("cal_partial_days")}</Text>
+            </View>
+            <View style={styles.summaryDiv} />
+            <View style={styles.summaryItem}>
+              <View style={[styles.summaryBubble, { backgroundColor: "#FEE2E2" }]}>
+                <Text style={[styles.summaryNum, { color: "#DC2626" }]}>{missed}</Text>
+              </View>
+              <Text style={styles.summaryLbl}>{t("cal_missed_days")}</Text>
+            </View>
           </View>
         </View>
 
@@ -334,138 +523,305 @@ export default function Calendar() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { alignItems: "center", paddingTop: 64, paddingBottom: 20 },
+  scroll: { alignItems: "center", paddingTop: 60, paddingBottom: 20 },
 
-  // Header
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  // Page header
+  pageHeader: {
     width: "92%",
-    marginBottom: 14,
+    marginBottom: 18,
   },
-  navBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: "white",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#A78BFA",
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  navArrow: {
-    fontSize: 22,
-    color: "#7C3AED",
-    fontWeight: "700",
-    lineHeight: 26,
-  },
-  monthTitle: {
-    fontSize: 20,
+  pageTitle: {
+    fontSize: 34,
     fontWeight: "800",
     color: "#1C1028",
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
+  },
+  pageSubtitle: {
+    fontSize: 14,
+    color: "#9B72CF",
+    fontWeight: "600",
+    marginTop: 2,
   },
 
-  // Streak
-  streakPill: {
-    backgroundColor: "white",
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: 99,
-    marginBottom: 16,
-    shadowColor: "#A78BFA",
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+  // Cycle card
+  cycleCard: {
+    width: "92%",
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 22,
+    padding: 20,
+    marginBottom: 14,
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+    overflow: "hidden",
   },
-  streakTxt: { fontSize: 14, fontWeight: "700", color: "#7C3AED" },
+  // Empty state
+  cycleCardBigEmoji: { fontSize: 36, textAlign: "center", marginBottom: 8 },
+  cycleCardTitle: { fontSize: 18, fontWeight: "800", color: "#1C1028", textAlign: "center", marginBottom: 6 },
+  cycleCardDesc: { fontSize: 13, color: "#6B7280", textAlign: "center", lineHeight: 20, marginBottom: 18 },
+  cycleCardBtn: {
+    backgroundColor: "#FB7185",
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  cycleCardBtnTxt: { color: "white", fontWeight: "700", fontSize: 15 },
+  // Active phase state
+  cyclePhaseRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
+  cyclePhaseIcon: { width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  cyclePhaseEmoji: { fontSize: 24 },
+  cyclePhaseName: { fontSize: 17, fontWeight: "800", color: "#1C1028" },
+  cyclePhaseDay: { fontSize: 12, color: "#6B7280", fontWeight: "500", marginTop: 2 },
+  cycleBarBg: {
+    height: 8, backgroundColor: "#F3F4F6", borderRadius: 6,
+    overflow: "hidden", marginBottom: 12,
+  },
+  cycleBarFill: { height: "100%", borderRadius: 6 },
+  cycleAdvice: { fontSize: 13, color: "#374151", lineHeight: 19, marginBottom: 14 },
+  cycleDivider: { height: 1, backgroundColor: "#F3F4F6", marginBottom: 14 },
+  cyclePeriodBtn: {
+    borderWidth: 1.5,
+    borderColor: "#FB7185",
+    borderRadius: 14,
+    paddingVertical: 11,
+    alignItems: "center",
+  },
+  cyclePeriodBtnTxt: { color: "#BE185D", fontWeight: "700", fontSize: 14 },
+  // Overdue state
+  cycleCardOverdue: { borderTopWidth: 4, borderTopColor: "#FB7185" },
+  cycleOverdueRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 },
+  cycleOverdueEmoji: { fontSize: 28 },
+  cycleOverdueTitle: { fontSize: 16, fontWeight: "800", color: "#1C1028" },
+  cycleOverdueSub: { fontSize: 12, color: "#6B7280", marginTop: 2, lineHeight: 17 },
+  cycleOverdueBtns: { flexDirection: "row", gap: 10 },
+  cycleOverdueBtnOutline: {
+    flex: 1, borderWidth: 1.5, borderColor: "#D1D5DB",
+    borderRadius: 14, paddingVertical: 12, alignItems: "center",
+  },
+  cycleOverdueBtnOutlineTxt: { color: "#6B7280", fontWeight: "700", fontSize: 14 },
+  cycleOverdueBtnFill: {
+    flex: 1, backgroundColor: "#FB7185",
+    borderRadius: 14, paddingVertical: 12, alignItems: "center",
+  },
+  cycleOverdueBtnFillTxt: { color: "white", fontWeight: "700", fontSize: 14 },
+  cycleDeleteBtn: {
+    flex: 1, borderWidth: 1.5, borderColor: "#FECACA",
+    borderRadius: 14, paddingVertical: 12, alignItems: "center",
+    backgroundColor: "#FFF8F8",
+  },
+  cycleDeleteBtnTxt: { color: "#EF4444", fontWeight: "700", fontSize: 14 },
 
   // Calendar card
   calCard: {
     width: "92%",
-    backgroundColor: "white",
-    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 28,
     padding: 16,
     marginBottom: 14,
-    shadowColor: "#A78BFA",
-    shadowOpacity: 0.1,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  monthNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+    paddingHorizontal: 4,
+  },
+  navBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: "#7C3AED",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
     elevation: 4,
   },
-  weekRow: { flexDirection: "row", marginBottom: 10 },
+  navArrow: {
+    fontSize: 22,
+    color: "white",
+    fontWeight: "700",
+    lineHeight: 26,
+  },
+  monthTitleWrap: { alignItems: "center" },
+  monthTitle: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#1C1028",
+    letterSpacing: -0.3,
+  },
+  yearTxt: {
+    fontSize: 12,
+    color: "#9CA3AF",
+    fontWeight: "600",
+    marginTop: 1,
+  },
+  weekRow: { flexDirection: "row", marginBottom: 8 },
   weekLabel: {
     textAlign: "center",
     fontSize: 12,
     fontWeight: "700",
     color: "#9CA3AF",
+    letterSpacing: 0.3,
   },
   grid: { flexDirection: "row", flexWrap: "wrap" },
+
+  dayCellWrap: {
+    alignItems: "center",
+    paddingBottom: 4,
+  },
   dayCell: {
-    borderRadius: CELL_SIZE / 2,
+    width: CELL_SIZE - 4,
+    height: CELL_SIZE - 4,
+    borderRadius: (CELL_SIZE - 4) / 2,
     alignItems: "center",
     justifyContent: "center",
-    margin: 1,
+    margin: 2,
   },
-  todayRing: { borderWidth: 2.5, borderColor: "#7C3AED" },
-  selectedRing: { borderWidth: 2.5, borderColor: "#C084FC" },
-  dayNum: { fontSize: 13, fontWeight: "500", color: "#6B7280" },
-  dayNumDone: { color: "white", fontWeight: "700" },
-  dayNumPartial: { color: "#78350F", fontWeight: "700" },
-  dayNumToday: { color: "#7C3AED", fontWeight: "800" },
+  todayRing: { borderWidth: 3, borderColor: "#7C3AED" },
+  selectedRing: { borderWidth: 3, borderColor: "#EC4899" },
+  dayNum: { fontSize: 13, fontWeight: "600", color: "#9CA3AF" },
+  dayNumDone: { color: "white", fontWeight: "800" },
+  dayNumPartial: { color: "#7C2D12", fontWeight: "800" },
+  dayNumToday: { color: "#7C3AED", fontWeight: "900" },
 
-  // Detail card
+  cycleDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    marginTop: 1,
+  },
+  cycleDotEmpty: {
+    width: 5,
+    height: 5,
+    marginTop: 1,
+  },
+
+  // Selected day detail
   detailCard: {
     width: "92%",
-    backgroundColor: "white",
-    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 22,
     padding: 18,
     marginBottom: 14,
-    shadowColor: "#A78BFA",
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 6,
   },
-  detailTitle: {
+  detailDate: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1C1028",
+    marginBottom: 12,
+  },
+  detailHabitRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  detailStatusDot: { width: 10, height: 10, borderRadius: 5 },
+  detailTxt: { fontSize: 14, color: "#374151", fontWeight: "500", flex: 1 },
+  perfectBadge: { fontSize: 13, color: "#15803D", fontWeight: "700" },
+  detailEmpty: {
+    fontSize: 14,
+    color: "#9CA3AF",
+    fontWeight: "500",
+    marginBottom: 12,
+  },
+
+  detailCycleBox: {
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 4,
+  },
+  detailCycleTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 6,
+  },
+  detailCycleEmoji: { fontSize: 24 },
+  detailCyclePhase: {
     fontSize: 14,
     fontWeight: "700",
     color: "#1C1028",
-    marginBottom: 10,
   },
-  detailRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  detailDot: { width: 10, height: 10, borderRadius: 5 },
-  detailTxt: { fontSize: 14, color: "#374151", fontWeight: "500" },
-  detailBadge: {
-    marginTop: 8,
+  detailCycleDay: {
+    fontSize: 12,
+    color: "#6B7280",
+    fontWeight: "500",
+    marginTop: 1,
+  },
+  detailCycleMood: {
     fontSize: 13,
-    color: "#15803D",
-    fontWeight: "600",
+    color: "#374151",
+    lineHeight: 19,
+    fontWeight: "400",
   },
-  detailEmpty: { fontSize: 14, color: "#9CA3AF", fontWeight: "500" },
 
   // Legend
-  legend: { flexDirection: "row", gap: 20, marginBottom: 16 },
+  legendCard: {
+    width: "92%",
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 14,
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  legendTitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#9B72CF",
+    letterSpacing: 0.8,
+    marginBottom: 10,
+  },
+  legendSubtitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#9B72CF",
+    letterSpacing: 0.8,
+    marginBottom: 10,
+  },
+  legendRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 14,
+  },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   legendDot: { width: 10, height: 10, borderRadius: 5 },
   legendLabel: { fontSize: 12, color: "#6B7280", fontWeight: "500" },
+  legendDivider: {
+    height: 1,
+    backgroundColor: "#F3F4F6",
+    marginVertical: 12,
+  },
 
   // Summary
   summaryCard: {
     width: "92%",
-    backgroundColor: "white",
+    backgroundColor: "rgba(255,255,255,0.96)",
     borderRadius: 20,
     padding: 18,
-    shadowColor: "#A78BFA",
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 6,
   },
   summaryTitle: {
     fontSize: 13,
@@ -475,20 +831,50 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: 14,
   },
+  progressBarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 18,
+  },
+  progressBarBg: {
+    flex: 1,
+    height: 8,
+    backgroundColor: "#F3F4F6",
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  progressBarFill: {
+    height: "100%",
+    backgroundColor: "#7C3AED",
+    borderRadius: 6,
+  },
+  progressPct: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#7C3AED",
+    minWidth: 36,
+  },
   summaryRow: { flexDirection: "row", alignItems: "center" },
-  summaryItem: { flex: 1, alignItems: "center" },
+  summaryItem: { flex: 1, alignItems: "center", gap: 8 },
+  summaryBubble: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   summaryNum: {
-    fontSize: 26,
+    fontSize: 22,
     fontWeight: "800",
-    color: "#1C1028",
-    letterSpacing: -0.5,
+    letterSpacing: -0.3,
   },
   summaryLbl: {
     fontSize: 11,
     color: "#9CA3AF",
-    fontWeight: "500",
-    marginTop: 2,
+    fontWeight: "600",
     textAlign: "center",
+    lineHeight: 15,
   },
-  summaryDiv: { width: 1, height: 36, backgroundColor: "#E5E7EB" },
+  summaryDiv: { width: 1, height: 52, backgroundColor: "#F3F4F6" },
 });

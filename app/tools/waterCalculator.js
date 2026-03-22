@@ -11,19 +11,30 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useLanguage } from "../../context/LanguageContext";
 
 export default function WaterCalculator() {
   const router = useRouter();
+  const { t } = useLanguage();
 
   const [unit, setUnit] = useState("kg");
   const [weight, setWeight] = useState("");
-  const [result, setResult] = useState(null);
+  const [saved, setSaved] = useState(false);
   const [savedGoal, setSavedGoal] = useState(null);
   const [editMode, setEditMode] = useState(false);
 
   useEffect(() => {
     loadSavedGoal();
   }, []);
+
+  // Live result — recalculates as user types
+  const wRaw = Number(weight.toString().replace(",", ".").trim());
+  const liveResult = wRaw > 0 && !isNaN(wRaw)
+    ? Math.round((unit === "lbs" ? wRaw * 0.453592 : wRaw) * 35)
+    : null;
+
+  // Reset saved badge when weight changes
+  useEffect(() => { setSaved(false); }, [weight, unit]);
 
   const loadSavedGoal = async () => {
     try {
@@ -40,24 +51,20 @@ export default function WaterCalculator() {
     }
   };
 
-  const calculateWater = async () => {
-    const wRaw = Number(weight);
-    if (!wRaw || wRaw <= 0) return;
-
+  const saveGoal = async () => {
+    if (!liveResult) return;
     const wKg = unit === "lbs" ? wRaw * 0.453592 : wRaw;
-    const water = Math.round(wKg * 35);
-
-    setResult(water);
-    setSavedGoal(water);
-
+    setSavedGoal(liveResult);
+    setSaved(true);
     try {
-      await AsyncStorage.setItem("waterGoal", water.toString());
+      await AsyncStorage.setItem("waterGoal", liveResult.toString());
+      await AsyncStorage.setItem("userWeightKg", wKg.toString());
     } catch (error) {
       console.log("Error saving water goal:", error);
     }
   };
 
-  const weightLabel = unit === "lbs" ? "Weight (lbs)" : "Weight (kg)";
+  const weightLabel = unit === "lbs" ? t("weight_lbs") : t("weight_kg");
 
   return (
     <LinearGradient colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]} style={styles.gradient}>
@@ -65,38 +72,33 @@ export default function WaterCalculator() {
         {/* Back button */}
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
           <Ionicons name="chevron-back" size={22} color="#A855F7" />
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{t("back")}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>💧 Water Calculator</Text>
+        <Text style={styles.title}>💧 {t("water_calc_title")}</Text>
 
         {/* Saved goal display (when not in edit mode) */}
-        {savedGoal !== null && !editMode && result === null && (
+        {savedGoal !== null && !editMode && (
           <View style={styles.savedCard}>
-            <Text style={styles.savedCardLabel}>Current saved goal</Text>
+            <Text style={styles.savedCardLabel}>{t("water_current_goal_label")}</Text>
             <Text style={styles.savedCardValue}>{savedGoal} ml</Text>
             <Text style={styles.savedCardLiters}>
-              {(savedGoal / 1000).toFixed(1)} liters per day
+              {(savedGoal / 1000).toFixed(1)} {t("water_liters_day")}
             </Text>
             <TouchableOpacity
               style={styles.editButton}
-              onPress={() => {
-                setEditMode(true);
-                setResult(null);
-              }}
+              onPress={() => setEditMode(true)}
             >
               <Ionicons name="pencil-outline" size={16} color="#7C3AED" />
-              <Text style={styles.editButtonText}>Edit</Text>
+              <Text style={styles.editButtonText}>{t("edit")}</Text>
             </TouchableOpacity>
           </View>
         )}
 
         {/* Edit / input mode */}
-        {(editMode || result !== null) && (
+        {editMode && (
           <View style={styles.card}>
-            <Text style={styles.info}>
-              Your hydration depends on your body weight. Drinking 35 ml per kg is the recommended daily intake.
-            </Text>
+            <Text style={styles.info}>{t("water_info")}</Text>
 
             {/* Unit toggle */}
             <View style={styles.unitToggleRow}>
@@ -123,20 +125,26 @@ export default function WaterCalculator() {
               onChangeText={setWeight}
             />
 
-            <TouchableOpacity style={styles.button} onPress={calculateWater}>
-              <Text style={styles.buttonText}>Calculate</Text>
-            </TouchableOpacity>
-
-            {result !== null && (
+            {/* Live result */}
+            {liveResult !== null && (
               <View style={styles.resultBox}>
-                <Text style={styles.resultLabel}>You should drink about</Text>
-                <Text style={styles.resultMl}>{result} ml</Text>
+                <Text style={styles.resultLabel}>{t("water_should_drink")}</Text>
+                <Text style={styles.resultMl}>{liveResult} ml</Text>
                 <Text style={styles.resultLiters}>
-                  {(result / 1000).toFixed(1)} liters per day
+                  {(liveResult / 1000).toFixed(1)} {t("water_liters_day")}
                 </Text>
-                <Text style={styles.savedText}>✓ Saved as daily water goal</Text>
               </View>
             )}
+
+            <TouchableOpacity
+              style={[styles.button, !liveResult && styles.buttonDisabled]}
+              onPress={saveGoal}
+              disabled={!liveResult}
+            >
+              <Text style={styles.buttonText}>
+                {saved ? t("water_saved_goal_btn") : t("water_save_goal_btn")}
+              </Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -302,6 +310,10 @@ const styles = StyleSheet.create({
     padding: 15,
     borderRadius: 20,
     alignItems: "center",
+    marginTop: 16,
+  },
+  buttonDisabled: {
+    backgroundColor: "#BFDBFE",
   },
 
   buttonText: {

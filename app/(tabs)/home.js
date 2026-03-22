@@ -25,6 +25,7 @@ import { getTodayMoods, saveMood } from "../../utils/moodStorage";
 import { useAuth } from "../../context/authcontext";
 import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { habits as ALL_HABITS } from "../../data/habits";
 
 // ─── Constants ───────────────────────────────────────────────
 const TODAY = new Date().toDateString();
@@ -248,13 +249,13 @@ function useWeeklyChallenge() {
 // ─── useWaterGoal ────────────────────────────────────────────
 function useWaterGoal(fallback = 2000) {
   const [waterGoal, setWaterGoal] = useState(fallback);
-  useEffect(() => {
-    AsyncStorage.getItem("waterGoal")
-      .then((val) => {
-        if (val) setWaterGoal(Number(val));
-      })
-      .catch(() => {});
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      AsyncStorage.getItem("waterGoal")
+        .then((val) => { if (val) setWaterGoal(Number(val)); })
+        .catch(() => {});
+    }, []),
+  );
   return waterGoal;
 }
 
@@ -931,8 +932,9 @@ function SwipeableCard({ habitId, habitName, onDelete, children }) {
 
   const panResponder = useRef(
     PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, g) =>
-        Math.abs(g.dx) > 8 && Math.abs(g.dy) < 20,
+        Math.abs(g.dx) > 20 && Math.abs(g.dy) < 15,
       onPanResponderMove: (_, g) => {
         if (g.dx < 0) translateX.setValue(Math.max(g.dx, -DELETE_WIDTH));
         else if (isOpen.current)
@@ -984,13 +986,7 @@ function SwipeableCard({ habitId, habitName, onDelete, children }) {
         style={[sw.card, { transform: [{ translateX }] }]}
         {...panResponder.panHandlers}
       >
-        <TouchableOpacity
-          activeOpacity={1}
-          onLongPress={confirmDelete}
-          delayLongPress={600}
-        >
-          {children}
-        </TouchableOpacity>
+        {children}
       </Animated.View>
     </View>
   );
@@ -1018,6 +1014,179 @@ const sw = StyleSheet.create({
   },
   deleteText: { fontSize: 11, color: "#DC2626", fontWeight: "600" },
   card: { width: "100%" },
+});
+
+// ─── ReorderModal ────────────────────────────────────────────
+const ITEM_H = 68;
+
+function ReorderRow({ habit, position, onMove, isLast }) {
+  const startPageY = useRef(0);
+  // Always keep latest onMove in a ref so the PanResponder (created once) never goes stale
+  const onMoveRef = useRef(onMove);
+  useEffect(() => { onMoveRef.current = onMove; }, [onMove]);
+
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) => {
+        startPageY.current = e.nativeEvent.pageY;
+      },
+      onPanResponderMove: (e) => {
+        const dy = e.nativeEvent.pageY - startPageY.current;
+        const steps = Math.round(dy / ITEM_H);
+        if (steps === 0) return;
+        onMoveRef.current(steps);
+        startPageY.current = e.nativeEvent.pageY;
+      },
+      onPanResponderRelease: () => {},
+    }),
+  ).current;
+
+  return (
+    <View style={[ro.row, isLast && { borderBottomWidth: 0 }]}>
+      <View style={ro.positionBadge}>
+        <Text style={ro.positionNum}>{position}</Text>
+      </View>
+      <Text style={ro.rowEmoji}>{habit.emoji}</Text>
+      <Text style={ro.rowName} numberOfLines={1}>{habit.name}</Text>
+      <View {...pan.panHandlers} style={ro.handle}>
+        <Ionicons name="reorder-three-outline" size={26} color="#C4B5FD" />
+      </View>
+    </View>
+  );
+}
+
+function ReorderModal({ habits, visible, onClose, onSave }) {
+  const [items, setItems] = useState([]);
+
+  useEffect(() => {
+    if (visible) setItems([...habits]);
+  }, [visible, habits]);
+
+  const handleMove = (fromIdx, steps) => {
+    setItems((prev) => {
+      const arr = [...prev];
+      const toIdx = Math.max(0, Math.min(arr.length - 1, fromIdx + steps));
+      if (toIdx === fromIdx) return prev;
+      const [moved] = arr.splice(fromIdx, 1);
+      arr.splice(toIdx, 0, moved);
+      return arr;
+    });
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={ro.overlay}>
+        <TouchableOpacity style={ro.backdrop} activeOpacity={1} onPress={onClose} />
+        <View style={ro.sheet}>
+          <View style={ro.pill} />
+
+          {/* Header */}
+          <View style={ro.header}>
+            <TouchableOpacity onPress={onClose} style={ro.cancelBtn}>
+              <Text style={ro.cancelTxt}>Cancel</Text>
+            </TouchableOpacity>
+            <View style={ro.headerCenter}>
+              <Text style={ro.title}>Reorder Habits</Text>
+              <Text style={ro.subtitle}>Drag the lines on the right to change the order</Text>
+            </View>
+            <TouchableOpacity onPress={() => onSave(items)} style={ro.saveBtn}>
+              <Text style={ro.saveTxt}>Save</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* List */}
+          <View style={ro.list}>
+            {items.map((habit, idx) => (
+              <ReorderRow
+                key={habit.name}
+                habit={habit}
+                position={idx + 1}
+                isLast={idx === items.length - 1}
+                onMove={(steps) => handleMove(idx, steps)}
+              />
+            ))}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const ro = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: "flex-end" },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.35)",
+  },
+  sheet: {
+    backgroundColor: "white",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: "75%",
+    paddingBottom: 40,
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 12,
+  },
+  pill: {
+    width: 40, height: 4, borderRadius: 2,
+    backgroundColor: "#E5E7EB",
+    alignSelf: "center",
+    marginTop: 12, marginBottom: 0,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+  headerCenter: { alignItems: "center", flex: 1, paddingHorizontal: 8 },
+  title: { fontSize: 15, fontWeight: "700", color: "#1C1028" },
+  subtitle: { fontSize: 11, color: "#9CA3AF", fontWeight: "500", marginTop: 2, textAlign: "center" },
+  cancelBtn: { paddingVertical: 4, minWidth: 54 },
+  cancelTxt: { fontSize: 14, color: "#9CA3AF", fontWeight: "500" },
+  saveBtn: {
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 14,
+    minWidth: 54,
+    alignItems: "center",
+  },
+  saveTxt: { fontSize: 14, fontWeight: "700", color: "white" },
+  list: {
+    paddingHorizontal: 20,
+    paddingTop: 6,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: ITEM_H,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F9FAFB",
+    gap: 12,
+  },
+  positionBadge: {
+    width: 26, height: 26,
+    borderRadius: 8,
+    backgroundColor: "#F3F4F6",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  positionNum: { fontSize: 12, fontWeight: "700", color: "#6B7280" },
+  rowEmoji: { fontSize: 22 },
+  rowName: { flex: 1, fontSize: 15, fontWeight: "600", color: "#1C1028" },
+  handle: {
+    width: 44, height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });
 
 // ─── usePulse ────────────────────────────────────────────────
@@ -1143,6 +1312,55 @@ const cd = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
 });
 
+const finCard = StyleSheet.create({
+  dailyBand: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 10,
+  },
+  dailyLabel: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.85)",
+    fontWeight: "600",
+  },
+  dailyAmount: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "white",
+  },
+  savingsRow: {
+    marginTop: 10,
+  },
+  savingsLabel: {
+    fontSize: 11,
+    color: "#9CA3AF",
+    fontWeight: "600",
+    marginBottom: 4,
+  },
+  savingsPct: {
+    fontSize: 11,
+    color: "#7C3AED",
+    fontWeight: "700",
+    textAlign: "right",
+    marginBottom: 3,
+  },
+  savingsBarBg: {
+    height: 6,
+    backgroundColor: "#EDE9FE",
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  savingsBarFill: {
+    height: "100%",
+    backgroundColor: "#7C3AED",
+    borderRadius: 99,
+  },
+});
+
 // ─── WaterCard ───────────────────────────────────────────────
 function WaterCard({ habit, index, onAddWater, onEdit }) {
   const completed = habit.lastCompletedDate === TODAY;
@@ -1151,19 +1369,17 @@ function WaterCard({ habit, index, onAddWater, onEdit }) {
   const progress = Math.min(drank / goal, 1);
   const { scale, pulse } = usePulse();
   return (
-    <View style={cd.base}>
+    <TouchableOpacity
+      activeOpacity={0.95}
+      onPress={() => onEdit(habit, index)}
+      style={cd.base}
+    >
       <View style={cd.headerRow}>
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={cd.name}>{habit.name}</Text>
           <Text style={cd.streak}>🔥 {habit.streak || 0} day streak</Text>
         </View>
-        <TouchableOpacity
-          onPress={() => onEdit(habit, index)}
-          style={{ marginRight: 8 }}
-        >
-          <Text style={cd.editTxt}>Edit</Text>
-        </TouchableOpacity>
         {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
       </View>
       <View style={wt.barBg}>
@@ -1176,7 +1392,8 @@ function WaterCard({ habit, index, onAddWater, onEdit }) {
       <Animated.View style={{ transform: [{ scale }] }}>
         <TouchableOpacity
           style={wt.btn}
-          onPress={() => {
+          onPress={(e) => {
+            e.stopPropagation?.();
             pulse();
             onAddWater(index, 250);
           }}
@@ -1185,7 +1402,7 @@ function WaterCard({ habit, index, onAddWater, onEdit }) {
           <Text style={wt.btnTxt}>+ 1 cup · 250 ml</Text>
         </TouchableOpacity>
       </Animated.View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -1398,6 +1615,63 @@ const smc = StyleSheet.create({
   addTxt: { fontSize: 14, fontWeight: "700", color: "#7C3AED" },
 });
 
+// ─── ScheduleTag ─────────────────────────────────────────────
+const DAY_FULL = {
+  Sun: "Sunday",
+  Mon: "Monday",
+  Tue: "Tuesday",
+  Wed: "Wednesday",
+  Thu: "Thursday",
+  Fri: "Friday",
+  Sat: "Saturday",
+};
+const TODAY_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
+  new Date().getDay()
+];
+
+function ScheduleTag({ habit }) {
+  const scheduleDays = habit.params?.scheduleDays;
+  if (!scheduleDays || scheduleDays.length === 0) return null;
+  const isActiveDay = scheduleDays.includes(TODAY_ABBR);
+  const todayFull = DAY_FULL[TODAY_ABBR];
+
+  const isGym = habit.name?.toLowerCase().includes("gym");
+  const gymNotes = habit.params?.gymNotes || {};
+  const todayNote = gymNotes[TODAY_ABBR];
+
+  let label;
+  if (isGym && isActiveDay && todayNote) {
+    label = `${todayFull} — ${todayNote} day 💪`;
+  } else if (isActiveDay) {
+    label = `Today is ${todayFull} — let's do it! 💪`;
+  } else {
+    label = `Today is ${todayFull} — rest day 😌`;
+  }
+
+  return (
+    <View style={[sched.tag, isActiveDay ? sched.tagActive : sched.tagRest]}>
+      <Text style={[sched.txt, isActiveDay ? sched.txtActive : sched.txtRest]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+const sched = StyleSheet.create({
+  tag: {
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginTop: 6,
+    alignSelf: "flex-start",
+  },
+  tagActive: { backgroundColor: "#F5F0FF" },
+  tagRest: { backgroundColor: "#F3F4F6" },
+  txt: { fontSize: 12, fontWeight: "600" },
+  txtActive: { color: "#7C3AED" },
+  txtRest: { color: "#9CA3AF" },
+});
+
+
 // ─── HabitCard ───────────────────────────────────────────────
 function HabitCard({ habit, index, onComplete, onEdit }) {
   const completed = habit.lastCompletedDate === TODAY;
@@ -1412,9 +1686,9 @@ function HabitCard({ habit, index, onComplete, onEdit }) {
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={cd.name}>{habit.name}</Text>
-          {habit.params?.goal ? (
+          {getGoalSummary(habit) ? (
             <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 1 }}>
-              {habit.params.goal}
+              {getGoalSummary(habit)}
             </Text>
           ) : null}
           <Text style={cd.streak}>
@@ -1422,6 +1696,7 @@ function HabitCard({ habit, index, onComplete, onEdit }) {
               ? `🔥 ${habit.streak} day streak`
               : "Start your streak"}
           </Text>
+          <ScheduleTag habit={habit} />
         </View>
         <XpBadge amount={10} done={completed} />
         <View style={{ width: 10 }} />
@@ -1444,35 +1719,81 @@ const isSugar = (h) =>
   h.name?.toLowerCase().includes("sugar") ||
   h.name?.toLowerCase().includes("sweet");
 const isSmoking = (h) => h.name?.toLowerCase().includes("smok");
+const isFinance = (h) =>
+  h.name?.toLowerCase().includes("financ") ||
+  h.name?.toLowerCase().includes("budget") ||
+  h.name?.toLowerCase().includes("money") ||
+  h.name?.toLowerCase().includes("saving");
 
-const parseGoalText = (text = "") => {
-  const m = text.match(/^(\d+)\s*(.*)/);
-  return m
-    ? { count: parseInt(m[1]), unit: m[2].trim() }
-    : { count: null, unit: "" };
-};
-const getCountGoal = (h) => {
-  if (h.params?.countGoal && !isNaN(+h.params.countGoal))
-    return +h.params.countGoal;
-  return parseGoalText(h.params?.goal || "").count;
-};
-const isCountable = (h) =>
-  !isWater(h) && !isSugar(h) && !isSmoking(h) && getCountGoal(h) !== null;
+// ─── FinanceCard ─────────────────────────────────────────────
+function FinanceCard({ habit, index, onEdit }) {
+  const [dailyAllowance, setDailyAllowance] = useState(null);
+  const [savingsProgress, setSavingsProgress] = useState(null);
+  const [currency, setCurrency] = useState("RON");
 
-// ─── CountCard ───────────────────────────────────────────────
-function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
-  const completed = habit.lastCompletedDate === TODAY;
-  const goal = getCountGoal(habit) ?? 1;
-  const count = habit.countDate === TODAY ? habit.countToday || 0 : 0;
-  const { unit } = parseGoalText(habit.params?.goal || "");
-  const maxDots = Math.min(goal, 10);
-  const filled = Math.min(count, maxDots);
-  const goalReached = count >= goal;
-  const { scale, pulse } = usePulse();
+  useFocusEffect(
+    useCallback(() => {
+      (async () => {
+        try {
+          const stored = await AsyncStorage.getItem(`finance_${habit.name}`);
+          if (!stored) return;
+          const data = JSON.parse(stored);
+          if (data.currency) setCurrency(data.currency);
+          const expenses = data.expenses || [];
+          const savings = data.savings || 0;
+          const monthlyBudget = parseFloat(habit?.params?.monthlyBudget || 0);
+          const monthlySavings = parseFloat(habit?.params?.monthlySavings || 0);
+          const savingsGoal = parseFloat(habit?.params?.savingsGoal || 0);
+
+          const now = new Date();
+          const daysInMonth = new Date(
+            now.getFullYear(),
+            now.getMonth() + 1,
+            0,
+          ).getDate();
+          const remainingDays = Math.max(daysInMonth - now.getDate() + 1, 1);
+          const monthExpenses = expenses.filter((e) => {
+            const d = new Date(e.date);
+            return (
+              d.getMonth() === now.getMonth() &&
+              d.getFullYear() === now.getFullYear()
+            );
+          });
+          const totalSpent = monthExpenses.reduce(
+            (sum, e) => sum + e.amount,
+            0,
+          );
+          const spendableBudget = monthlyBudget - monthlySavings;
+          const budgetRemaining = spendableBudget - totalSpent;
+          const stillToSave = Math.max(monthlySavings - savings, 0);
+          const actuallySpendable = budgetRemaining - stillToSave;
+          const allowance = actuallySpendable / remainingDays;
+          setDailyAllowance(spendableBudget > 0 ? allowance : null);
+          setSavingsProgress(
+            savingsGoal > 0 ? Math.min(savings / savingsGoal, 1) : null,
+          );
+        } catch (e) {}
+      })();
+    }, [habit.name]),
+  );
+
+  const currSymbols = {
+    RON: "RON",
+    EUR: "€",
+    USD: "$",
+    GBP: "£",
+    MDL: "MDL",
+    UAH: "₴",
+  };
+  const sym = currSymbols[currency] || currency;
 
   return (
-    <View style={cd.base}>
-      <View style={cd.headerRow}>
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => onEdit(habit, index)}
+      style={cd.base}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={cd.name}>{habit.name}</Text>
@@ -1482,12 +1803,140 @@ function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
               : "Start your streak"}
           </Text>
         </View>
-        <TouchableOpacity
-          onPress={() => onEdit(habit, index)}
-          style={{ marginRight: 8 }}
+      </View>
+      {dailyAllowance !== null && (
+        <LinearGradient
+          colors={
+            dailyAllowance >= 0
+              ? ["#10B981", "#059669"]
+              : ["#EF4444", "#DC2626"]
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={finCard.dailyBand}
         >
-          <Text style={cd.editTxt}>Edit</Text>
-        </TouchableOpacity>
+          <Text style={finCard.dailyLabel}>
+            {dailyAllowance >= 0 ? "Spend today" : "Over budget"}
+          </Text>
+          <Text style={finCard.dailyAmount}>
+            {dailyAllowance >= 0
+              ? `${sym} ${dailyAllowance.toFixed(0)}`
+              : `- ${sym} ${Math.abs(dailyAllowance).toFixed(0)}`}
+          </Text>
+        </LinearGradient>
+      )}
+      {savingsProgress !== null && (
+        <View style={finCard.savingsRow}>
+          <Text style={finCard.savingsLabel}>Savings goal</Text>
+          <Text style={finCard.savingsPct}>
+            {Math.round(savingsProgress * 100)}%
+          </Text>
+          <View style={finCard.savingsBarBg}>
+            <View
+              style={[
+                finCard.savingsBarFill,
+                { width: `${savingsProgress * 100}%` },
+              ]}
+            />
+          </View>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+const parseGoalText = (text = "") => {
+  const m = text.match(/^(\d+)\s*(.*)/);
+  return m
+    ? { count: parseInt(m[1]), unit: m[2].trim() }
+    : { count: null, unit: "" };
+};
+
+const DAILY_PARAMS = [
+  { key: "mealsPerDay", unit: "meals" },
+  { key: "timesPerDay", unit: "times" },
+  { key: "maxCups", unit: "cups" },
+];
+
+const getTrackerType = (h) =>
+  ALL_HABITS.find((a) => a.name === h.name)?.trackerType || null;
+
+// Returns "10.000 steps", "5 km", "30 min", etc. for display in cards
+const getGoalSummary = (h) => {
+  const def = ALL_HABITS.find((a) => a.name === h.name);
+  if (!def) return h.params?.goal || null;
+  const SKIP = new Set(["days", "duration", "goal", "targetDate"]);
+  const firstParam = def.params?.find((p) => !SKIP.has(p.key));
+  if (!firstParam) {
+    // fallback to duration
+    const durParam = def.params?.find((p) => p.key === "duration");
+    if (durParam && h.params?.duration) {
+      const n = Number(h.params.duration).toLocaleString("ro-RO");
+      return `${n} ${durParam.unit || "min"}`;
+    }
+    return h.params?.goal || null;
+  }
+  const val = h.params?.[firstParam.key];
+  if (!val) return null;
+  const n = Number(val).toLocaleString("ro-RO");
+  return `${n} ${firstParam.unit || ""}`.trim();
+};
+
+const isFasting = (h) => getTrackerType(h) === "fasting";
+const isLanguage = (h) => getTrackerType(h) === "language";
+const isSleep = (h) => getTrackerType(h) === "sleep";
+
+const getCountGoalInfo = (h) => {
+  if (h.params?.countGoal && !isNaN(+h.params.countGoal))
+    return { count: +h.params.countGoal, unit: "" };
+  const parsed = parseGoalText(h.params?.goal || "");
+  if (parsed.count !== null) return parsed;
+  for (const p of DAILY_PARAMS) {
+    const val = h.params?.[p.key];
+    if (val && !isNaN(+val) && +val > 0) return { count: +val, unit: p.unit };
+  }
+  return { count: null, unit: "" };
+};
+
+const getCountGoal = (h) => getCountGoalInfo(h).count;
+const isCountable = (h) =>
+  !isWater(h) &&
+  !isSugar(h) &&
+  !isSmoking(h) &&
+  !isFinance(h) &&
+  !isFasting(h) &&
+  !isLanguage(h) &&
+  !isSleep(h) &&
+  getCountGoal(h) !== null;
+
+// ─── CountCard ───────────────────────────────────────────────
+function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const { count: goal, unit } = getCountGoalInfo(habit);
+  const count = habit.countDate === TODAY ? habit.countToday || 0 : 0;
+  const goalReached = count >= goal;
+  const { scale, pulse } = usePulse();
+
+  const singularMap = { meals: "meal", times: "once", cups: "cup" };
+  const addLabel = singularMap[unit] || unit || "one";
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.95}
+      onPress={() => onEdit(habit, index)}
+      style={cd.base}
+    >
+      <View style={cd.headerRow}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          <Text style={cd.streak}>
+            {habit.streak
+              ? `🔥 ${habit.streak} day streak`
+              : "Start your streak"}
+          </Text>
+          <ScheduleTag habit={habit} />
+        </View>
         {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
       </View>
 
@@ -1499,10 +1948,14 @@ function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
           </Text>
         </View>
         <View style={cnt.dotsRow}>
-          {Array.from({ length: maxDots }, (_, i) => (
-            <View key={i} style={[cnt.dot, i < filled && cnt.dotFilled]} />
-          ))}
-          {goal > 10 && <Text style={cnt.overflow}>/{goal}</Text>}
+          {count === 0 ? (
+            <Text style={cnt.emptyHint}>No {unit || "entries"} yet</Text>
+          ) : (
+            Array.from({ length: Math.min(count, 20) }, (_, i) => (
+              <View key={i} style={cnt.dotFilled} />
+            ))
+          )}
+          {count > 20 && <Text style={cnt.overflow}>+{count - 20}</Text>}
         </View>
       </View>
 
@@ -1510,22 +1963,27 @@ function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
         <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
           <TouchableOpacity
             style={[cnt.addBtn, goalReached && cnt.addBtnDone]}
-            onPress={() => {
-              if (!goalReached) {
-                pulse();
-                onAddCount(index);
-              }
+            onPress={(e) => {
+              e.stopPropagation?.();
+              pulse();
+              onAddCount(index);
             }}
-            activeOpacity={goalReached ? 1 : 0.85}
+            activeOpacity={0.85}
           >
             <Text style={[cnt.addTxt, goalReached && cnt.addTxtDone]}>
-              {goalReached ? "Goal reached 🎉" : `+ Add ${unit || "one"}`}
+              {goalReached ? `+ Add more 🎉` : `+ Add ${addLabel}`}
             </Text>
           </TouchableOpacity>
         </Animated.View>
-        <CheckBtn done={completed} onPress={() => onComplete(index)} />
+        <CheckBtn
+          done={completed}
+          onPress={(e) => {
+            e.stopPropagation?.();
+            onComplete(index);
+          }}
+        />
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -1557,15 +2015,15 @@ const cnt = StyleSheet.create({
     gap: 6,
     alignItems: "center",
   },
-  dot: {
+  dotFilled: {
     width: 15,
     height: 15,
     borderRadius: 8,
-    backgroundColor: "#DDD6FE",
+    backgroundColor: "#7C3AED",
     borderWidth: 1.5,
-    borderColor: "#C4B5FD",
+    borderColor: "#6D28D9",
   },
-  dotFilled: { backgroundColor: "#7C3AED", borderColor: "#6D28D9" },
+  emptyHint: { fontSize: 12, color: "#C4B5FD", fontStyle: "italic" },
   overflow: {
     fontSize: 12,
     color: "#7C3AED",
@@ -1587,16 +2045,224 @@ const cnt = StyleSheet.create({
   addTxtDone: { color: "#15803D" },
 });
 
-// ─── UndoSnackbar ─────────────────────────────────────────────
-function UndoSnackbar({ visible, habitName, onUndo }) {
-  const translateY = useRef(new Animated.Value(120)).current;
+// ─── FastingCard ──────────────────────────────────────────────
+function FastingCard({ habit, index, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const [fastingStart, setFastingStart] = useState(null);
+  const [elapsed, setElapsed] = useState(0);
+  const FASTING_KEY = `fasting_${habit.name}`;
+  const targetHours = parseFloat(habit.params?.fastingHours || 16);
+
+  useFocusEffect(
+    useCallback(() => {
+      (async () => {
+        const stored = await AsyncStorage.getItem(FASTING_KEY);
+        if (stored) {
+          const data = JSON.parse(stored);
+          if (data.date === TODAY && data.start) {
+            setFastingStart(data.start);
+            setElapsed(Date.now() - data.start);
+          } else {
+            setFastingStart(null);
+            setElapsed(0);
+          }
+        }
+      })();
+    }, []),
+  );
 
   useEffect(() => {
+    if (!fastingStart) return;
+    const iv = setInterval(() => setElapsed(Date.now() - fastingStart), 1000);
+    return () => clearInterval(iv);
+  }, [fastingStart]);
+
+  const toggleFasting = async () => {
+    if (fastingStart) {
+      await AsyncStorage.removeItem(FASTING_KEY);
+      setFastingStart(null);
+      setElapsed(0);
+    } else {
+      const start = Date.now();
+      setFastingStart(start);
+      setElapsed(0);
+      await AsyncStorage.setItem(
+        FASTING_KEY,
+        JSON.stringify({ start, date: TODAY }),
+      );
+    }
+  };
+
+  const fmt = (ms) => {
+    const totalSec = Math.floor(ms / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+  };
+
+  const progress = Math.min(elapsed / (targetHours * 3600000), 1);
+  const isActive = !!fastingStart;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.95}
+      onPress={() => onEdit(habit, index)}
+      style={cd.base}
+    >
+      <View style={cd.headerRow}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          <Text style={cd.streak}>
+            {habit.streak
+              ? `🔥 ${habit.streak} day streak`
+              : "Start your streak"}
+          </Text>
+          <ScheduleTag habit={habit} />
+        </View>
+        {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
+      </View>
+
+      <View style={fast.section}>
+        {isActive ? (
+          <>
+            <Text style={fast.elapsed}>{fmt(elapsed)}</Text>
+            <Text style={fast.goal}>/ {targetHours}h goal</Text>
+            <View style={fast.barBg}>
+              <View style={[fast.barFill, { width: `${progress * 100}%` }]} />
+            </View>
+          </>
+        ) : (
+          <Text style={fast.idle}>Not fasting yet today</Text>
+        )}
+      </View>
+
+      <TouchableOpacity
+        style={[fast.btn, isActive && fast.btnStop]}
+        onPress={(e) => {
+          e.stopPropagation?.();
+          toggleFasting();
+        }}
+      >
+        <Text style={fast.btnTxt}>
+          {isActive ? "⏹ Stop fasting" : "⏱ Start fasting"}
+        </Text>
+      </TouchableOpacity>
+    </TouchableOpacity>
+  );
+}
+
+const fast = StyleSheet.create({
+  section: {
+    backgroundColor: "#FFF7ED",
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+    alignItems: "center",
+  },
+  elapsed: { fontSize: 28, fontWeight: "800", color: "#EA580C" },
+  goal: { fontSize: 12, color: "#9CA3AF", marginTop: 2, marginBottom: 10 },
+  barBg: {
+    width: "100%",
+    height: 6,
+    backgroundColor: "#FED7AA",
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  barFill: { height: "100%", backgroundColor: "#F97316", borderRadius: 99 },
+  idle: { fontSize: 13, color: "#9CA3AF", fontStyle: "italic" },
+  btn: {
+    backgroundColor: "#FFF7ED",
+    borderWidth: 1.5,
+    borderColor: "#FED7AA",
+    padding: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  btnStop: { backgroundColor: "#FEF2F2", borderColor: "#FECACA" },
+  btnTxt: { fontSize: 14, fontWeight: "700", color: "#EA580C" },
+});
+
+// ─── LanguageHabitCard ────────────────────────────────────────
+function LanguageHabitCard({ habit, index, onComplete, onEdit }) {
+  const completed = habit.lastCompletedDate === TODAY;
+  const { scale, pulse } = usePulse(0.88);
+  const lang = habit.params?.languageName;
+  const minutes = habit.params?.minutes;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => onEdit(habit, index)}
+      style={cd.base}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <EmojiBox emoji={habit.emoji} />
+        <View style={{ flex: 1 }}>
+          <Text style={cd.name}>{habit.name}</Text>
+          {lang ? (
+            <Text
+              style={{
+                fontSize: 13,
+                color: "#7C3AED",
+                fontWeight: "600",
+                marginTop: 1,
+              }}
+            >
+              🗣 {lang}
+              {minutes ? `  ·  ${minutes} min/day` : ""}
+            </Text>
+          ) : minutes ? (
+            <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 1 }}>
+              {minutes} min/day
+            </Text>
+          ) : null}
+          <Text style={cd.streak}>
+            {habit.streak
+              ? `🔥 ${habit.streak} day streak`
+              : "Start your streak"}
+          </Text>
+        </View>
+        <XpBadge amount={10} done={completed} />
+        <View style={{ width: 10 }} />
+        <CheckBtn
+          done={completed}
+          scale={scale}
+          onPress={() => {
+            pulse();
+            onComplete(index);
+          }}
+        />
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+// ─── UndoSnackbar ─────────────────────────────────────────────
+const ENCOURAGE = [
+  "Keep it up! 💪",
+  "You're crushing it! 🔥",
+  "One step closer to your goal! 🎯",
+  "Amazing work! ⭐",
+  "Consistency is key! 🗝️",
+  "You're on a roll! 🚀",
+  "Great job, keep going! 💥",
+  "Building better habits! 🌱",
+];
+
+function UndoSnackbar({ visible, habitName, onUndo }) {
+  const translateY = useRef(new Animated.Value(-160)).current;
+  const [msg, setMsg] = useState(ENCOURAGE[0]);
+
+  useEffect(() => {
+    if (visible)
+      setMsg(ENCOURAGE[Math.floor(Math.random() * ENCOURAGE.length)]);
     Animated.spring(translateY, {
-      toValue: visible ? 0 : 120,
+      toValue: visible ? 0 : -160,
       useNativeDriver: true,
-      tension: 80,
-      friction: 10,
+      tension: 70,
+      friction: 11,
     }).start();
   }, [visible]);
 
@@ -1605,13 +2271,22 @@ function UndoSnackbar({ visible, habitName, onUndo }) {
       style={[sn.bar, { transform: [{ translateY }] }]}
       pointerEvents={visible ? "auto" : "none"}
     >
-      <Ionicons name="checkmark-circle" size={20} color="#4ADE80" />
-      <Text style={sn.txt} numberOfLines={1}>
-        {habitName ?? ""}
-      </Text>
-      <TouchableOpacity onPress={onUndo} style={sn.undoBtn} activeOpacity={0.7}>
-        <Text style={sn.undoTxt}>Undo</Text>
-      </TouchableOpacity>
+      <View style={sn.content}>
+        <View style={sn.topRow}>
+          <Ionicons name="checkmark-circle" size={22} color="#4ADE80" />
+          <Text style={sn.habitName} numberOfLines={1}>
+            {habitName ?? ""} ✓
+          </Text>
+          <TouchableOpacity
+            onPress={onUndo}
+            style={sn.undoBtn}
+            activeOpacity={0.7}
+          >
+            <Text style={sn.undoTxt}>Undo</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={sn.encourage}>{msg}</Text>
+      </View>
     </Animated.View>
   );
 }
@@ -1619,28 +2294,43 @@ function UndoSnackbar({ visible, habitName, onUndo }) {
 const sn = StyleSheet.create({
   bar: {
     position: "absolute",
-    bottom: 110,
+    top: 56,
     left: 16,
     right: 16,
-    backgroundColor: "#1C1028",
-    borderRadius: 18,
+    zIndex: 999,
+    backgroundColor: "#2D1B4E",
+    borderRadius: 20,
     paddingVertical: 14,
     paddingHorizontal: 18,
+    shadowColor: "#000",
+    shadowOpacity: 0.4,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 20,
+    borderWidth: 1,
+    borderColor: "rgba(168,85,247,0.3)",
+  },
+  content: { width: "100%" },
+  topRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    shadowColor: "#000",
-    shadowOpacity: 0.35,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 12,
+    gap: 10,
+    marginBottom: 6,
   },
-  txt: { flex: 1, color: "white", fontSize: 14, fontWeight: "600" },
+  habitName: { flex: 1, color: "white", fontSize: 14, fontWeight: "700" },
+  encourage: {
+    color: "#C4B5FD",
+    fontSize: 13,
+    fontWeight: "500",
+    paddingLeft: 32,
+  },
   undoBtn: {
-    backgroundColor: "rgba(255,255,255,0.14)",
+    backgroundColor: "rgba(255,255,255,0.12)",
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
   },
   undoTxt: { color: "white", fontSize: 13, fontWeight: "700" },
 });
@@ -1654,9 +2344,9 @@ export default function Home() {
     uncompleteHabit,
     addCigarette,
     addWaterCup,
-    addSweetItem,
     addHabitCount,
     removeHabit,
+    importHabits,
   } = useHabits();
   const { t } = useLanguage();
   const { user } = useAuth();
@@ -1703,6 +2393,12 @@ export default function Home() {
     userStreak,
   } = useWeeklyChallenge();
   const [showLevels, setShowLevels] = useState(false);
+  const [showReorder, setShowReorder] = useState(false);
+
+  const handleSaveOrder = async (newOrder) => {
+    setShowReorder(false);
+    await importHabits(newOrder);
+  };
 
   const rawName = user?.identifier || "Friend";
   const baseName =
@@ -1728,7 +2424,7 @@ export default function Home() {
   const showUndo = (id, name) => {
     setUndoState((prev) => {
       if (prev?.timeout) clearTimeout(prev.timeout);
-      const timeout = setTimeout(() => setUndoState(null), 4000);
+      const timeout = setTimeout(() => setUndoState(null), 6000);
       return { id, name, timeout };
     });
   };
@@ -1795,10 +2491,6 @@ export default function Home() {
     }
   };
 
-  const handleAddSweet = async (index) => {
-    const h = habits[index];
-    if (h) await addSweetItem(h?.id ?? index);
-  };
   const handleAddCigarette = async (index) => {
     const h = habits[index];
     if (h) await addCigarette(h?.id ?? index);
@@ -1810,11 +2502,11 @@ export default function Home() {
     });
   const handleDelete = async (id) => removeHabit(id);
 
-  const renderCard = (habit, index) => {
-    const id = habit.id ?? index;
-    let inner;
+  const getInnerCard = (habit, index) => {
+    if (isFinance(habit))
+      return <FinanceCard habit={habit} index={index} onEdit={handleEdit} />;
     if (isWater(habit))
-      inner = (
+      return (
         <WaterCard
           habit={habit}
           index={index}
@@ -1822,18 +2514,8 @@ export default function Home() {
           onEdit={handleEdit}
         />
       );
-    else if (isSugar(habit))
-      inner = (
-        <SugarCard
-          habit={habit}
-          index={index}
-          onComplete={handleComplete}
-          onAddSweet={handleAddSweet}
-          onEdit={handleEdit}
-        />
-      );
-    else if (isSmoking(habit))
-      inner = (
+    if (isSmoking(habit))
+      return (
         <SmokingCard
           habit={habit}
           index={index}
@@ -1842,8 +2524,19 @@ export default function Home() {
           onEdit={handleEdit}
         />
       );
-    else if (isCountable(habit))
-      inner = (
+    if (isFasting(habit))
+      return <FastingCard habit={habit} index={index} onEdit={handleEdit} />;
+    if (isLanguage(habit))
+      return (
+        <LanguageHabitCard
+          habit={habit}
+          index={index}
+          onComplete={handleComplete}
+          onEdit={handleEdit}
+        />
+      );
+    if (isCountable(habit))
+      return (
         <CountCard
           habit={habit}
           index={index}
@@ -1852,32 +2545,31 @@ export default function Home() {
           onEdit={handleEdit}
         />
       );
-    else
-      inner = (
-        <HabitCard
-          habit={habit}
-          index={index}
-          onComplete={handleComplete}
-          onEdit={handleEdit}
-        />
-      );
-
     return (
-      <SwipeableCard
-        key={habit.name + index}
-        habitId={id}
-        habitName={habit.name}
-        onDelete={handleDelete}
-      >
-        {inner}
-      </SwipeableCard>
+      <HabitCard
+        habit={habit}
+        index={index}
+        onComplete={handleComplete}
+        onEdit={handleEdit}
+      />
     );
   };
+
+  const renderCard = (habit, index) => (
+    <SwipeableCard
+      key={habit.name + index}
+      habitId={habit.id ?? index}
+      habitName={habit.name}
+      onDelete={handleDelete}
+    >
+      {getInnerCard(habit, index)}
+    </SwipeableCard>
+  );
 
   if (loading) {
     return (
       <LinearGradient
-        colors={["#f0e6ff", "#fde8f0", "#fef3d0"]}
+        colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]}
         style={styles.loadingContainer}
       >
         <ActivityIndicator size="large" color="#7C3AED" />
@@ -1887,7 +2579,7 @@ export default function Home() {
 
   return (
     <LinearGradient
-      colors={["#f0e6ff", "#fde8f0", "#fef3d0"]}
+      colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]}
       style={styles.container}
     >
       <LevelsModal
@@ -1895,10 +2587,11 @@ export default function Home() {
         onClose={() => setShowLevels(false)}
         currentLevel={level}
       />
-      <UndoSnackbar
-        visible={undoState !== null}
-        habitName={undoState?.name}
-        onUndo={handleUndo}
+      <ReorderModal
+        habits={habits}
+        visible={showReorder}
+        onClose={() => setShowReorder(false)}
+        onSave={handleSaveOrder}
       />
       <ScrollView
         contentContainerStyle={styles.content}
@@ -1928,7 +2621,19 @@ export default function Home() {
 
         {habits.length > 0 ? (
           <>
-            <Text style={styles.section}>{t("habits_section")}</Text>
+            <View style={styles.sectionRow}>
+              <Text style={styles.section}>{t("habits_section")}</Text>
+              {habits.length > 1 && (
+                <TouchableOpacity
+                  style={styles.reorderBtn}
+                  onPress={() => setShowReorder(true)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="reorder-three-outline" size={18} color="#7C3AED" />
+                  <Text style={styles.reorderBtnTxt}>Reorder</Text>
+                </TouchableOpacity>
+              )}
+            </View>
             {habits.map((habit, index) => renderCard(habit, index))}
           </>
         ) : (
@@ -1950,6 +2655,11 @@ export default function Home() {
 
         <View style={{ height: 120 }} />
       </ScrollView>
+      <UndoSnackbar
+        visible={undoState !== null}
+        habitName={undoState?.name}
+        onUndo={handleUndo}
+      />
     </LinearGradient>
   );
 }
@@ -1958,15 +2668,33 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
   content: { alignItems: "center", paddingTop: 64, paddingBottom: 20 },
+  sectionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    width: "92%",
+    marginBottom: 10,
+  },
   section: {
     fontSize: 12,
     fontWeight: "700",
     color: "#9B72CF",
     letterSpacing: 1,
     textTransform: "uppercase",
-    alignSelf: "flex-start",
-    marginLeft: "4%",
-    marginBottom: 10,
+  },
+  reorderBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#F5F0FF",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  reorderBtnTxt: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#7C3AED",
   },
   empty: {
     marginTop: 10,

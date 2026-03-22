@@ -70,34 +70,30 @@ export default function Auth() {
   if (!fontsLoaded) return null;
 
   const guestAlert = () => {
-    Alert.alert(
-      t("guest_title"),
-      t("guest_warning"),
-      [
-        { text: t("cancel"), style: "cancel" },
-        {
-          text: t("continue"),
-          onPress: () => {
-            try {
-              login({ guest: true, identifier: "guest" });
-            } catch (e) {
-              console.log("Guest login skipped:", e);
-            } finally {
-              router.replace("/(tabs)/home");
-            }
-          },
+    Alert.alert(t("guest_title"), t("guest_warning"), [
+      { text: t("cancel"), style: "cancel" },
+      {
+        text: t("continue"),
+        onPress: () => {
+          try {
+            login({ guest: true, identifier: "guest" });
+          } catch (e) {
+            console.log("Guest login skipped:", e);
+          } finally {
+            router.replace("/(tabs)/home");
+          }
         },
-      ],
-    );
+      },
+    ]);
   };
 
-  const handleAuth = () => {
+  const handleAuth = async () => {
     if (!identifier || !password) {
       Alert.alert(t("missing_info"), t("fill_fields"));
       return;
     }
 
-    login({ identifier });
+    await login({ identifier });
 
     if (isRegister) {
       router.replace("/quiz");
@@ -116,13 +112,19 @@ export default function Auth() {
       <Animated.View style={[styles.shape3, shape3Style]} />
 
       <Animated.View entering={FadeInUp.duration(800)} style={styles.card}>
-        <Text style={[styles.title, { fontFamily: qBold }]}>{t("auth_title")}</Text>
-        <Text style={[styles.subtitle, { fontFamily: qSemi }]}>{t("auth_subtitle")}</Text>
+        <Text style={[styles.title, { fontFamily: qBold }]}>
+          {t("auth_title")}
+        </Text>
+        <Text style={[styles.subtitle, { fontFamily: qSemi }]}>
+          {t("auth_subtitle")}
+        </Text>
 
         <TouchableOpacity style={styles.googleBtn} disabled={true}>
           <View style={styles.socialRow}>
             <FontAwesome name="google" size={20} color="#DB4437" />
-            <Text style={[styles.btnText, { color: "#aaa", fontFamily: qSemi }]}>
+            <Text
+              style={[styles.btnText, { color: "#aaa", fontFamily: qSemi }]}
+            >
               {t("continue_google")} ({t("coming_soon")})
             </Text>
           </View>
@@ -131,13 +133,17 @@ export default function Auth() {
         <TouchableOpacity style={styles.appleBtn}>
           <View style={styles.socialRow}>
             <Ionicons name="logo-apple" size={22} color="black" />
-            <Text style={[styles.btnText, { fontFamily: qSemi }]}>{t("continue_apple")}</Text>
+            <Text style={[styles.btnText, { fontFamily: qSemi }]}>
+              {t("continue_apple")}
+            </Text>
           </View>
         </TouchableOpacity>
 
         <View style={styles.dividerContainer}>
           <View style={styles.dividerLine} />
-          <Text style={[styles.dividerText, { fontFamily: qSemi }]}>{t("or")}</Text>
+          <Text style={[styles.dividerText, { fontFamily: qSemi }]}>
+            {t("or")}
+          </Text>
           <View style={styles.dividerLine} />
         </View>
 

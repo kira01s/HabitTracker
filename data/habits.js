@@ -136,7 +136,7 @@ export const habits = [
     name: "Walk",
     emoji: "🚶",
     category: "Fitness",
-    tools: ["calorieCalculator"],
+    tools: [],
     params: [
       {
         key: "steps",
@@ -153,16 +153,13 @@ export const habits = [
         keyboardType: "numeric",
       },
     ],
-    toolNote:
-      "Use the Calorie Calculator to see how walking affects your energy balance.",
-    toolLink: "/tools/calorieCalculator",
-    toolLinkLabel: "Open Calorie Calculator",
+    caloriesBurn: { paramKey: "steps", kcalPerUnit: 0.04, label: "steps" },
   },
   {
     name: "Run",
     emoji: "🏃",
     category: "Fitness",
-    tools: ["calorieCalculator"],
+    tools: [],
     params: [
       {
         key: "distance",
@@ -179,21 +176,19 @@ export const habits = [
         keyboardType: "numeric",
       },
     ],
-    toolNote: "Use the Calorie Calculator to track your energy expenditure.",
-    toolLink: "/tools/calorieCalculator",
-    toolLinkLabel: "Open Calorie Calculator",
+    caloriesBurn: { paramKey: "distance", kcalPerUnit: 70, label: "km" },
   },
   {
     name: "Go to the gym",
     emoji: "🏋️",
     category: "Fitness",
-    tools: ["calorieCalculator", "cycleTracker"],
+    tools: ["cycleTracker"],
     params: [
       {
-        key: "timesPerWeek",
-        label: "Times per week",
-        placeholder: "e.g. 4",
-        unit: "x/week",
+        key: "duration",
+        label: "Session duration (min)",
+        placeholder: "e.g. 60",
+        unit: "min",
         keyboardType: "numeric",
       },
       {
@@ -204,16 +199,13 @@ export const habits = [
         keyboardType: "numeric",
       },
     ],
-    toolNote:
-      "Use the Calorie Calculator and Cycle Tracker to optimize your training.",
-    toolLink: "/tools/calorieCalculator",
-    toolLinkLabel: "Open Calorie Calculator",
+    caloriesBurn: { paramKey: "duration", kcalPerUnit: 8, label: "min" },
   },
   {
     name: "Home workout",
     emoji: "💪",
     category: "Fitness",
-    tools: ["calorieCalculator"],
+    tools: [],
     params: [
       {
         key: "duration",
@@ -230,16 +222,14 @@ export const habits = [
         keyboardType: "numeric",
       },
     ],
-    toolNote:
-      "Use the Calorie Calculator to find your energy needs for training.",
-    toolLink: "/tools/calorieCalculator",
-    toolLinkLabel: "Open Calorie Calculator",
+    caloriesBurn: { paramKey: "duration", kcalPerUnit: 9, label: "min" },
   },
   {
     name: "Stretch",
     emoji: "🤸",
     category: "Fitness",
     tools: [],
+    caloriesBurn: { paramKey: "duration", kcalPerUnit: 2.5, label: "min" },
     params: [
       {
         key: "duration",
@@ -262,6 +252,7 @@ export const habits = [
     emoji: "🧘",
     category: "Fitness",
     tools: [],
+    caloriesBurn: { paramKey: "duration", kcalPerUnit: 3, label: "min" },
     params: [
       {
         key: "duration",
@@ -283,7 +274,7 @@ export const habits = [
     name: "Cycling",
     emoji: "🚴",
     category: "Fitness",
-    tools: ["calorieCalculator"],
+    tools: [],
     params: [
       {
         key: "distance",
@@ -300,15 +291,14 @@ export const habits = [
         keyboardType: "numeric",
       },
     ],
-    toolNote: "Use the Calorie Calculator to track your energy expenditure.",
-    toolLink: "/tools/calorieCalculator",
-    toolLinkLabel: "Open Calorie Calculator",
+    caloriesBurn: { paramKey: "distance", kcalPerUnit: 35, label: "km" },
   },
   {
     name: "Swimming",
     emoji: "🏊",
     category: "Fitness",
     tools: [],
+    caloriesBurn: { paramKey: "laps", kcalPerUnit: 12, label: "laps" },
     params: [
       {
         key: "laps",
@@ -536,6 +526,13 @@ export const habits = [
     trackerType: "language",
     params: [
       {
+        key: "languageName",
+        label: "Which language?",
+        placeholder: "e.g. Spanish",
+        unit: "",
+        keyboardType: "default",
+      },
+      {
         key: "minutes",
         label: "Minutes per day",
         placeholder: "e.g. 20",
@@ -760,24 +757,32 @@ export const habits = [
     params: [
       {
         key: "monthlyBudget",
-        label: "Monthly budget",
+        label: "Monthly income / budget",
         placeholder: "e.g. 3000",
         unit: "RON",
         keyboardType: "numeric",
       },
       {
         key: "savingsGoal",
-        label: "Savings goal",
+        label: "Savings goal (total amount)",
         placeholder: "e.g. 10000",
         unit: "RON",
         keyboardType: "numeric",
       },
       {
+        key: "targetDate",
+        label: "Deadline (DD/MM/YYYY)",
+        placeholder: "e.g. 31/12/2026",
+        unit: "",
+        keyboardType: "default",
+      },
+      {
         key: "days",
-        label: "Challenge duration",
+        label: "Challenge duration (optional)",
         placeholder: "e.g. 90",
         unit: "days",
         keyboardType: "numeric",
+        optional: true,
       },
     ],
   },

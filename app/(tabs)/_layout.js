@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { useLanguage } from "../../context/LanguageContext";
 
-function TabIcon({ name, activeIcon, inactiveIcon, focused }) {
+function TabIcon({ activeIcon, inactiveIcon, focused }) {
   return (
     <View style={[styles.iconWrapper, focused && styles.iconWrapperActive]}>
       <Ionicons
@@ -15,6 +16,7 @@ function TabIcon({ name, activeIcon, inactiveIcon, focused }) {
 }
 
 export default function TabLayout() {
+  const { t } = useLanguage();
   return (
     <Tabs
       screenOptions={{
@@ -30,7 +32,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="home"
         options={{
-          title: "Home",
+          title: t("tab_home"),
           tabBarIcon: ({ focused }) => (
             <TabIcon
               focused={focused}
@@ -43,7 +45,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="habits"
         options={{
-          title: "Habits",
+          title: t("tab_habits"),
           tabBarIcon: ({ focused }) => (
             <TabIcon
               focused={focused}
@@ -56,7 +58,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: "Profile",
+          title: t("tab_profile"),
           tabBarIcon: ({ focused }) => (
             <TabIcon
               focused={focused}
@@ -69,7 +71,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="calendar"
         options={{
-          title: "Calendar",
+          title: t("tab_calendar"),
           tabBarIcon: ({ focused }) => (
             <TabIcon
               focused={focused}
@@ -86,24 +88,21 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   tabBar: {
     position: "absolute",
-    bottom: Platform.OS === "ios" ? 8 : 8,
-    left: 20,
-    right: 20,
-    height: 68,
-    borderRadius: 28,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     backgroundColor: "white",
     borderTopWidth: 0,
-    elevation: 0,
+    elevation: 8,
     shadowColor: "#B478DC",
     shadowOpacity: 0.18,
     shadowRadius: 24,
-    shadowOffset: { width: 0, height: 8 },
-    paddingBottom: 0,
-    paddingTop: 0,
+    shadowOffset: { width: 0, height: -4 },
   },
   tabItem: {
     paddingTop: 10,
-    paddingBottom: 10,
     gap: 3,
   },
   tabLabel: {

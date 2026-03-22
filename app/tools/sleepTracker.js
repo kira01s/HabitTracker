@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { useLanguage } from "../../context/LanguageContext";
 import {
     ScrollView,
     StyleSheet,
@@ -19,11 +20,11 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MAX_CHART_HOURS = 10;
 
 const QUALITY_OPTIONS = [
-  { value: 1, emoji: "😫", label: "Terrible" },
-  { value: 2, emoji: "😔", label: "Poor" },
-  { value: 3, emoji: "😐", label: "OK" },
-  { value: 4, emoji: "😊", label: "Good" },
-  { value: 5, emoji: "😴", label: "Great" },
+  { value: 1, emoji: "😫", labelKey: "quality_terrible" },
+  { value: 2, emoji: "😔", labelKey: "quality_poor" },
+  { value: 3, emoji: "😐", labelKey: "quality_ok" },
+  { value: 4, emoji: "😊", labelKey: "quality_good" },
+  { value: 5, emoji: "😴", labelKey: "quality_great" },
 ];
 
 const HOUR_OPTIONS = Array.from({ length: 13 }, (_, i) => i + 3); // 3h - 15h
@@ -66,45 +67,45 @@ function calcAverage(entries) {
   return (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1);
 }
 
-function getRecommendation(hours, quality) {
+function getRecommendation(hours, quality, t) {
   if (!hours) return null;
   if (hours < 6) {
     return {
       emoji: "⚠️",
       color: "#EF4444",
-      title: "Too little sleep",
-      text: "You're sleeping under 6 hours. Chronic sleep deprivation affects mood, focus, and metabolism. Try going to bed 30 min earlier tonight.",
+      title: t("sleep_too_little"),
+      text: t("sleep_too_little_text"),
     };
   }
   if (hours > 9) {
     return {
       emoji: "💤",
       color: "#F59E0B",
-      title: "Oversleeping",
-      text: "Sleeping over 9 hours can leave you feeling groggy. Try keeping a consistent wake-up time — even on weekends.",
+      title: t("sleep_oversleeping"),
+      text: t("sleep_oversleeping_text"),
     };
   }
   if (quality <= 2) {
     return {
       emoji: "🌙",
       color: "#8B5CF6",
-      title: "Poor sleep quality",
-      text: "You're getting the hours but not the rest. Try avoiding screens 1 hour before bed, keeping your room cool (18°C), and limiting caffeine after 2pm.",
+      title: t("sleep_poor_quality"),
+      text: t("sleep_poor_quality_text"),
     };
   }
   if (hours >= 7 && hours <= 9 && quality >= 4) {
     return {
       emoji: "✨",
       color: "#10B981",
-      title: "Well rested!",
-      text: "You're hitting the sweet spot. Good sleep supports hormone balance, memory consolidation, and muscle recovery. Keep it up!",
+      title: t("sleep_well_rested"),
+      text: t("sleep_well_rested_text"),
     };
   }
   return {
     emoji: "👍",
     color: "#3B82F6",
-    title: "Decent sleep",
-    text: "Not bad! Aim for 7–9 hours with consistent bed and wake times to improve your sleep quality over time.",
+    title: t("sleep_decent"),
+    text: t("sleep_decent_text"),
   };
 }
 
@@ -251,6 +252,7 @@ const chart = StyleSheet.create({
 // ─────────────────────────────────────────────────────────────
 export default function SleepTracker() {
   const router = useRouter();
+  const { t } = useLanguage();
 
   // All historical entries: { "2024-01-15": { hours, quality, bedHour, bedMin, wakeHour, wakeMin } }
   const [entries, setEntries] = useState({});
@@ -318,7 +320,7 @@ export default function SleepTracker() {
   const average = calcAverage(entries);
   const hoursPreview = calcHoursFromTimes();
   const recommendation = todayEntry
-    ? getRecommendation(todayEntry.hours, todayEntry.quality)
+    ? getRecommendation(todayEntry.hours, todayEntry.quality, t)
     : null;
 
   return (
@@ -336,21 +338,21 @@ export default function SleepTracker() {
           onPress={() => router.back()}
         >
           <Ionicons name="chevron-back" size={22} color="#A78BFA" />
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{t("back")}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>🌙 Sleep Tracker</Text>
-        <Text style={styles.subtitle}>Log last night's sleep</Text>
+        <Text style={styles.title}>{"🌙 " + t("sleep_title")}</Text>
+        <Text style={styles.subtitle}>{t("sleep_subtitle")}</Text>
 
         {/* Stats row */}
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <Text style={styles.statValue}>{streak}</Text>
-            <Text style={styles.statLabel}>day streak</Text>
+            <Text style={styles.statLabel}>{t("streak")}</Text>
           </View>
           <View style={[styles.statCard, styles.statCardMid]}>
             <Text style={styles.statValue}>{average ?? "—"}</Text>
-            <Text style={styles.statLabel}>avg hours</Text>
+            <Text style={styles.statLabel}>{t("sleep_avg_hours")}</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statValue}>
@@ -359,32 +361,32 @@ export default function SleepTracker() {
                     ?.emoji ?? "—")
                 : "—"}
             </Text>
-            <Text style={styles.statLabel}>last night</Text>
+            <Text style={styles.statLabel}>{t("sleep_last_night")}</Text>
           </View>
         </View>
 
         {/* Weekly chart */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>This week</Text>
+          <Text style={styles.cardTitle}>{t("this_week")}</Text>
           <WeekChart entries={entries} />
           <View style={styles.chartLegend}>
             <View style={styles.legendItem}>
               <View
                 style={[styles.legendDot, { backgroundColor: "#6D28D9" }]}
               />
-              <Text style={styles.legendText}>Today</Text>
+              <Text style={styles.legendText}>{t("today")}</Text>
             </View>
             <View style={styles.legendItem}>
               <View
                 style={[styles.legendDot, { backgroundColor: "#A78BFA" }]}
               />
-              <Text style={styles.legendText}>7h+</Text>
+              <Text style={styles.legendText}>{t("sleep_seven_plus")}</Text>
             </View>
             <View style={styles.legendItem}>
               <View
                 style={[styles.legendDot, { backgroundColor: "#F9A8D4" }]}
               />
-              <Text style={styles.legendText}>Under 7h</Text>
+              <Text style={styles.legendText}>{t("sleep_under_seven")}</Text>
             </View>
           </View>
         </View>
@@ -392,12 +394,12 @@ export default function SleepTracker() {
         {/* Log form */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>
-            {savedToday ? "✅ Logged today" : "Log last night"}
+            {savedToday ? t("sleep_logged_today") : t("sleep_log_last_night")}
           </Text>
 
           {/* Bedtime */}
           <TimePickerRow
-            label="🛏  Bedtime"
+            label={"🛏  " + t("bedtime")}
             hour={bedHour}
             minute={bedMin}
             onHourChange={setBedHour}
@@ -406,7 +408,7 @@ export default function SleepTracker() {
 
           {/* Wake time */}
           <TimePickerRow
-            label="⏰  Wake up"
+            label={"⏰  " + t("wake_up")}
             hour={wakeHour}
             minute={wakeMin}
             onHourChange={setWakeHour}
@@ -416,14 +418,13 @@ export default function SleepTracker() {
           {/* Hours preview */}
           <View style={styles.hoursPreview}>
             <Text style={styles.hoursPreviewText}>
-              That's{" "}
-              <Text style={styles.hoursPreviewBold}>{hoursPreview}h</Text> of
-              sleep
+              {t("sleep_hours_preview").replace("{{h}}", "")}
+              <Text style={styles.hoursPreviewBold}>{hoursPreview}h</Text>
             </Text>
           </View>
 
           {/* Quality rating */}
-          <Text style={styles.qualityLabel}>How did you feel waking up?</Text>
+          <Text style={styles.qualityLabel}>{t("sleep_quality")}</Text>
           <View style={styles.qualityRow}>
             {QUALITY_OPTIONS.map((opt) => (
               <TouchableOpacity
@@ -441,7 +442,7 @@ export default function SleepTracker() {
                     quality === opt.value && styles.qualityTextActive,
                   ]}
                 >
-                  {opt.label}
+                  {t(opt.labelKey)}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -459,7 +460,7 @@ export default function SleepTracker() {
               style={styles.saveBtnGradient}
             >
               <Text style={styles.saveBtnText}>
-                {savedToday ? "Update log" : "Save sleep log"}
+                {savedToday ? t("sleep_update_log") : t("save_sleep")}
               </Text>
             </LinearGradient>
           </TouchableOpacity>
@@ -482,13 +483,13 @@ export default function SleepTracker() {
 
         {/* Sleep tips */}
         <View style={styles.tipsCard}>
-          <Text style={styles.tipsTitle}>💡 Sleep hygiene tips</Text>
+          <Text style={styles.tipsTitle}>{t("sleep_tips_title")}</Text>
           {[
-            { icon: "📵", tip: "No screens 1 hour before bed" },
-            { icon: "🌡️", tip: "Keep your room at 18–20°C" },
-            { icon: "☕", tip: "No caffeine after 2pm" },
-            { icon: "⏰", tip: "Same wake-up time every day — even weekends" },
-            { icon: "🌒", tip: "Keep the room dark and quiet" },
+            { icon: "📵", tip: t("sleep_tip1") },
+            { icon: "🌡️", tip: t("sleep_tip2") },
+            { icon: "☕", tip: t("sleep_tip3") },
+            { icon: "⏰", tip: t("sleep_tip4") },
+            { icon: "🌒", tip: t("sleep_tip5") },
           ].map((item, i) => (
             <View key={i} style={styles.tipRow}>
               <Text style={styles.tipIcon}>{item.icon}</Text>

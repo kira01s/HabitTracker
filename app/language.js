@@ -70,7 +70,7 @@ export default function LanguagePicker() {
               resizeMode="cover"
             />
           </View>
-          <Text style={[styles.appName, { fontFamily: fonts.title }]}>HabitTracker</Text>
+          <Text style={[styles.appName, { fontFamily: "Fredoka_700Bold" }]}>HabitTracker</Text>
           <Text style={[styles.subtitle, { fontFamily: fonts.semiBold }]}>{t("choose_language")}</Text>
         </View>
 

@@ -131,7 +131,7 @@ export default function Habits() {
         {CATEGORIES.map((cat) => (
           <TouchableOpacity
             key={cat}
-            style={[styles.catChip, category === cat && styles.catChipActive]}
+            style={[styles.catChip, category === cat ? styles.catChipActive : styles.catChipInactive]}
             onPress={() => setCategory(cat)}
           >
             <Text
@@ -145,8 +145,11 @@ export default function Habits() {
 
       {/* COUNT */}
       <Text style={styles.countText}>
-        {filtered.length} {filtered.length !== 1 ? t("habit_plural") : t("habit_singular")}
-        {category !== "All" ? ` ${t("in_category")} ${t(CATEGORY_KEYS[category])}` : ""}
+        {filtered.length}{" "}
+        {filtered.length !== 1 ? t("habit_plural") : t("habit_singular")}
+        {category !== "All"
+          ? ` ${t("in_category")} ${t(CATEGORY_KEYS[category])}`
+          : ""}
       </Text>
 
       {/* LIST */}
@@ -216,7 +219,9 @@ export default function Habits() {
                 {/* Right side — added badge sau arrow */}
                 {added ? (
                   <View style={styles.addedBadge}>
-                    <Text style={styles.addedBadgeText}>{t("added_badge")}</Text>
+                    <Text style={styles.addedBadgeText}>
+                      {t("added_badge")}
+                    </Text>
                   </View>
                 ) : (
                   <View style={styles.cardArrowBox}>
@@ -227,7 +232,7 @@ export default function Habits() {
             );
           })
         )}
-        <View style={{ height: 40 }} />
+        <View style={{ height: 100 }} />
       </ScrollView>
     </LinearGradient>
   );
@@ -317,33 +322,37 @@ const styles = StyleSheet.create({
   },
   categoryScroll: {
     flexGrow: 0,
+    height: 66,
     marginBottom: 10,
   },
   categoryContent: {
     paddingHorizontal: 24,
-    paddingVertical: 6,
     gap: 8,
+    alignItems: "center",
+    flexGrow: 1,
   },
   catChip: {
     backgroundColor: "white",
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: 20,
-    shadowColor: "#000",
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
+  },
+  catChipInactive: {
+    borderWidth: 1.5,
+    borderColor: "#E5E7EB",
   },
   catChipActive: {
     backgroundColor: "#FF7A8A",
   },
   catText: {
     fontSize: 13,
-    color: "#666",
-    fontWeight: "600",
+    lineHeight: 18,
+    color: "#555",
+    fontWeight: "700",
   },
   catTextActive: {
     color: "white",
+    fontWeight: "700",
   },
   countText: {
     fontSize: 13,

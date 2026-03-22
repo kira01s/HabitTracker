@@ -12,6 +12,7 @@ import {
     View,
 } from "react-native";
 import { useHabits } from "../../context/HabitContext";
+import { useLanguage } from "../../context/LanguageContext";
 
 const STORAGE_KEY = "smokingData";
 const TODAY = new Date().toDateString();
@@ -21,6 +22,7 @@ const TODAY = new Date().toDateString();
 // ─────────────────────────────────────────────────────────────
 function CigaretteButton({ smoked, onAdd, onUndo }) {
   const scale = useRef(new Animated.Value(1)).current;
+  const { t } = useLanguage();
 
   const pulse = () => {
     Animated.sequence([
@@ -54,13 +56,13 @@ function CigaretteButton({ smoked, onAdd, onUndo }) {
           activeOpacity={0.8}
         >
           <Text style={cig.icon}>🚬</Text>
-          <Text style={cig.addText}>+ Add</Text>
+          <Text style={cig.addText}>{"+ " + t("add")}</Text>
         </TouchableOpacity>
       </Animated.View>
 
       <View style={cig.countBox}>
         <Text style={cig.count}>{smoked}</Text>
-        <Text style={cig.countLabel}>today</Text>
+        <Text style={cig.countLabel}>{t("today")}</Text>
       </View>
 
       <TouchableOpacity
@@ -75,7 +77,7 @@ function CigaretteButton({ smoked, onAdd, onUndo }) {
           color={smoked === 0 ? "#D1D5DB" : "#6B7280"}
         />
         <Text style={[cig.undoText, smoked === 0 && { color: "#D1D5DB" }]}>
-          Undo
+          {t("undo")}
         </Text>
       </TouchableOpacity>
     </View>
@@ -190,6 +192,7 @@ const wk = StyleSheet.create({
 // ─────────────────────────────────────────────────────────────
 export default function QuitSmoking() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { addCigarette, habits } = useHabits();
 
   const [todayCount, setTodayCount] = useState(0);
@@ -268,10 +271,10 @@ export default function QuitSmoking() {
         : "#EF4444";
   const statusText =
     todayCount === 0
-      ? "Smoke-free today! 🎉"
+      ? t("smoke_free")
       : todayCount <= (targetPerDay / 2 || 5)
-        ? "Doing well, keep going"
-        : "Above your target today";
+        ? t("qs_doing_well")
+        : t("qs_above_target");
 
   return (
     <LinearGradient
@@ -288,10 +291,10 @@ export default function QuitSmoking() {
           onPress={() => router.back()}
         >
           <Ionicons name="chevron-back" size={22} color="#EF4444" />
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{t("back")}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>🚭 Quit Smoking</Text>
+        <Text style={styles.title}>{"🚭 " + t("qs_title")}</Text>
 
         {/* Status badge */}
         <View style={[styles.statusBadge, { borderColor: statusColor }]}>
@@ -303,7 +306,7 @@ export default function QuitSmoking() {
 
         {/* Main counter */}
         <View style={styles.counterCard}>
-          <Text style={styles.counterTitle}>Cigarettes today</Text>
+          <Text style={styles.counterTitle}>{t("cigarettes_today")}</Text>
           <CigaretteButton
             smoked={todayCount}
             onAdd={handleAdd}
@@ -312,7 +315,7 @@ export default function QuitSmoking() {
           {targetPerDay > 0 && (
             <View style={styles.targetRow}>
               <Text style={styles.targetText}>
-                Target: max {targetPerDay} / day
+                {t("target_max").replace("{{n}}", targetPerDay)}
               </Text>
               <View
                 style={[
@@ -331,7 +334,7 @@ export default function QuitSmoking() {
                     },
                   ]}
                 >
-                  {todayCount <= targetPerDay ? "✓ On track" : "Over target"}
+                  {todayCount <= targetPerDay ? t("on_track") : t("over_target")}
                 </Text>
               </View>
             </View>
@@ -340,18 +343,18 @@ export default function QuitSmoking() {
 
         {/* Week chart */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>This week</Text>
+          <Text style={styles.cardTitle}>{t("this_week")}</Text>
           <WeekRow history={history} />
           <View style={styles.weekStats}>
             <View style={styles.weekStat}>
               <Text style={styles.weekStatValue}>{weekTotal}</Text>
-              <Text style={styles.weekStatLabel}>total this week</Text>
+              <Text style={styles.weekStatLabel}>{t("qs_total_this_week")}</Text>
             </View>
             <View style={styles.weekStat}>
               <Text style={styles.weekStatValue}>
                 {Math.round(weekTotal / 7)}
               </Text>
-              <Text style={styles.weekStatLabel}>avg / day</Text>
+              <Text style={styles.weekStatLabel}>{t("qs_avg_per_day")}</Text>
             </View>
             <View style={styles.weekStat}>
               <Text style={styles.weekStatValue}>
@@ -360,22 +363,22 @@ export default function QuitSmoking() {
                     .length
                 }
               </Text>
-              <Text style={styles.weekStatLabel}>smoke-free days</Text>
+              <Text style={styles.weekStatLabel}>{t("qs_smoke_free_days")}</Text>
             </View>
           </View>
         </View>
 
         {/* Tips */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>💡 When you crave</Text>
+          <Text style={styles.cardTitle}>{t("qs_crave_title")}</Text>
           {[
             {
               icon: "💧",
-              tip: "Drink a glass of water — cravings last ~3 min",
+              tip: t("qs_tip1"),
             },
-            { icon: "🚶", tip: "Take a short walk to distract yourself" },
-            { icon: "🫁", tip: "Deep breath: 4s in, hold 4s, out 4s" },
-            { icon: "🍬", tip: "Try sugar-free gum or a healthy snack" },
+            { icon: "🚶", tip: t("qs_tip2") },
+            { icon: "🫁", tip: t("qs_tip3") },
+            { icon: "🍬", tip: t("qs_tip4") },
           ].map((item, i) => (
             <View key={i} style={styles.tipRow}>
               <Text style={styles.tipIcon}>{item.icon}</Text>

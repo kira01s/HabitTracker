@@ -1,6 +1,7 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLanguage } from "../context/LanguageContext";
 import {
   Animated,
   Dimensions,
@@ -22,22 +23,22 @@ import {
 
 const { width: SW } = Dimensions.get("window");
 
-// ─── Emoji config ─────────────────────────────────────────────
-const EMOJIS = [
-  { emoji: "🤩", label: "Amazing", score: 5, type: "pos" },
-  { emoji: "😊", label: "Good", score: 4, type: "pos" },
-  { emoji: "🥰", label: "Loved", score: 4, type: "pos" },
-  { emoji: "😌", label: "Calm", score: 3, type: "neu" },
-  { emoji: "😐", label: "Meh", score: 3, type: "neu" },
-  { emoji: "😔", label: "Sad", score: 2, type: "neg" },
-  { emoji: "😰", label: "Anxious", score: 2, type: "neg" },
-  { emoji: "😭", label: "Crying", score: 2, type: "neg" },
-  { emoji: "😤", label: "Angry", score: 1, type: "neg" },
-  { emoji: "😫", label: "Awful", score: 1, type: "neg" },
+// ─── Emoji config (score/type only — labels are translated inside component) ──
+const EMOJI_META = [
+  { emoji: "🤩", score: 5, type: "pos" },
+  { emoji: "😊", score: 4, type: "pos" },
+  { emoji: "🥰", score: 4, type: "pos" },
+  { emoji: "😌", score: 3, type: "neu" },
+  { emoji: "😐", score: 3, type: "neu" },
+  { emoji: "😔", score: 2, type: "neg" },
+  { emoji: "😰", score: 2, type: "neg" },
+  { emoji: "😭", score: 2, type: "neg" },
+  { emoji: "😤", score: 1, type: "neg" },
+  { emoji: "😫", score: 1, type: "neg" },
 ];
 
 function getEmojiMeta(emojiChar) {
-  return EMOJIS.find((x) => x.emoji === emojiChar) || { score: 3, type: "neu" };
+  return EMOJI_META.find((x) => x.emoji === emojiChar) || { score: 3, type: "neu" };
 }
 
 // ─── Mood states ──────────────────────────────────────────────
@@ -184,7 +185,7 @@ const ENERGY_TIPS = {
   },
 };
 
-function computeInsights(entries, moodKey, weekData) {
+function computeInsights(entries, moodKey, weekData, t) {
   const cards = [];
   const total = entries.length;
   const pool = MOOD_MESSAGES[moodKey] || MOOD_MESSAGES.neutral;
@@ -193,10 +194,10 @@ function computeInsights(entries, moodKey, weekData) {
   // Card 1 — Mood aura message
   cards.push({
     icon: "✦",
-    title: "Today's Aura",
+    title: t("mood_today_aura"),
     text:
       total === 0
-        ? "Tap an emoji to log your first mood and unlock your personal insights 💜"
+        ? t("mood_first_prompt")
         : pool[pick],
     colors: ["#6D28D9", "#9333EA", "#C084FC"],
   });
@@ -221,7 +222,7 @@ function computeInsights(entries, moodKey, weekData) {
       patternText = `You've logged ${total} moods with an average of ${avg.toFixed(1)}/5. A mixed day shows emotional awareness — that's a real skill.`;
     cards.push({
       icon: "📊",
-      title: "Pattern",
+      title: t("mood_pattern"),
       text: patternText,
       colors: ["#1E3A5F", "#1D4ED8", "#3B82F6"],
     });
@@ -246,7 +247,7 @@ function computeInsights(entries, moodKey, weekData) {
       : `You've been tracking for ${activeDays} days this week. Keep going — trends only appear over time.`;
     cards.push({
       icon: "📅",
-      title: "Weekly Rhythm",
+      title: t("mood_weekly_rhythm"),
       text: streakText,
       colors: ["#134E4A", "#0D9488", "#2DD4BF"],
     });
@@ -256,7 +257,7 @@ function computeInsights(entries, moodKey, weekData) {
   const tip = ENERGY_TIPS[moodKey] || ENERGY_TIPS.neutral;
   cards.push({
     icon: tip.icon,
-    title: "Today's Action",
+    title: t("mood_today_action"),
     text: tip.tip,
     colors: ["#4A1D96", "#7C3AED", "#A78BFA"],
   });
@@ -444,8 +445,22 @@ function getLast7() {
 
 export default function MoodInsights() {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
   const [todayEntries, setTodayEntries] = useState([]);
   const [weekData, setWeekData] = useState({});
+
+  const EMOJIS = [
+    { emoji: "🤩", label: t("mood_amazing"), score: 5, type: "pos" },
+    { emoji: "😊", label: t("mood_good"), score: 4, type: "pos" },
+    { emoji: "🥰", label: t("mood_loved"), score: 4, type: "pos" },
+    { emoji: "😌", label: t("mood_calm"), score: 3, type: "neu" },
+    { emoji: "😐", label: t("mood_meh"), score: 3, type: "neu" },
+    { emoji: "😔", label: t("mood_sad"), score: 2, type: "neg" },
+    { emoji: "😰", label: t("mood_anxious"), score: 2, type: "neg" },
+    { emoji: "😭", label: t("mood_crying"), score: 2, type: "neg" },
+    { emoji: "😤", label: t("mood_angry"), score: 1, type: "neg" },
+    { emoji: "😫", label: t("mood_awful"), score: 1, type: "neg" },
+  ];
 
   const load = useCallback(() => {
     async function fetchData() {
@@ -479,8 +494,8 @@ export default function MoodInsights() {
   const todayStr = new Date().toISOString().split("T")[0];
 
   const insightCards = useMemo(
-    () => computeInsights(todayEntries, moodKey, weekData),
-    [todayEntries, moodKey, weekData],
+    () => computeInsights(todayEntries, moodKey, weekData, t),
+    [todayEntries, moodKey, weekData, t],
   );
 
   const handleEmoji = async (item) => {
@@ -517,13 +532,13 @@ export default function MoodInsights() {
           <Text style={styles.backArrow}>‹</Text>
         </Pressable>
         <View style={styles.planetBadge}>
-          <Text style={styles.planetBadgeTxt}>🪐 Mood Universe</Text>
+          <Text style={styles.planetBadgeTxt}>🪐 {t("mood_universe_title")}</Text>
         </View>
         <View style={{ width: 40 }} />
       </View>
 
       <Text style={styles.dateLabel}>{dateLabel}</Text>
-      <Text style={styles.heroQuestion}>{"How are you\nfeeling today?"}</Text>
+      <Text style={styles.heroQuestion}>{t("mood_main_question")}</Text>
 
       {/* ── Aura Card ── */}
       <View style={styles.auraCard}>
@@ -579,7 +594,7 @@ export default function MoodInsights() {
       </View>
 
       {/* ── Emoji Picker ── */}
-      <Text style={styles.sectionTitle}>How are you feeling?</Text>
+      <Text style={styles.sectionTitle}>{t("mood_feeling_question")}</Text>
       <View style={styles.emojiGrid}>
         {EMOJIS.map((item) => {
           const count = counts[item.emoji] || 0;
@@ -616,7 +631,7 @@ export default function MoodInsights() {
                   <Text style={styles.badgeTxt}>{count}</Text>
                 </View>
               )}
-              {active && <Text style={styles.pillHint}>hold to undo</Text>}
+              {active && <Text style={styles.pillHint}>{t("mood_hold_to_undo")}</Text>}
             </Pressable>
           );
         })}
@@ -670,7 +685,7 @@ export default function MoodInsights() {
       </View>
 
       {/* ── Insight Cards ── */}
-      <Text style={styles.sectionTitle}>Insights</Text>
+      <Text style={styles.sectionTitle}>{t("mood_insights")}</Text>
       {insightCards.map((card, i) => (
         <LinearGradient
           key={i}

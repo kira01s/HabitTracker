@@ -24,23 +24,23 @@ import { useHabits } from "../context/HabitContext";
 import { useLanguage } from "../context/LanguageContext";
 
 const HEALTH_HABITS_DEF = [
-  { nameKey: "quiz_habit_water", icon: "water-outline", color: "#E8F7FF" },
-  { nameKey: "quiz_habit_walk", icon: "walk-outline", color: "#F3E8FF" },
-  { nameKey: "quiz_habit_workout", icon: "barbell-outline", color: "#FFF4E3" },
-  { nameKey: "quiz_habit_stretch", icon: "body-outline", color: "#EFE8FF" },
-  { nameKey: "quiz_habit_eat_healthy", icon: "nutrition-outline", color: "#FFEAEA" },
-  { nameKey: "quiz_habit_quit_smoking", icon: "ban-outline", color: "#FFEAEA" },
-  { nameKey: "quiz_habit_caffeine", icon: "cafe-outline", color: "#FFF4E3" },
-  { nameKey: "quiz_habit_eat_regular", icon: "restaurant-outline", color: "#FFEAEA" },
-  { nameKey: "quiz_habit_meditate", icon: "leaf-outline", color: "#EFE8FF" },
-  { nameKey: "quiz_habit_read", icon: "book-outline", color: "#FFF9E3" },
-  { nameKey: "quiz_habit_sleep", icon: "moon-outline", color: "#E8F0FF" },
-  { nameKey: "quiz_habit_journal", icon: "pencil-outline", color: "#F3FFE8" },
+  { nameKey: "quiz_habit_water",       habitName: "Drink water",         icon: "water-outline",      color: "#E8F7FF" },
+  { nameKey: "quiz_habit_walk",        habitName: "Walk",                icon: "walk-outline",       color: "#F3E8FF" },
+  { nameKey: "quiz_habit_workout",     habitName: "Home workout",        icon: "barbell-outline",    color: "#FFF4E3" },
+  { nameKey: "quiz_habit_stretch",     habitName: "Stretch",             icon: "body-outline",       color: "#EFE8FF" },
+  { nameKey: "quiz_habit_eat_healthy", habitName: "Eat healthy",         icon: "nutrition-outline",  color: "#FFEAEA" },
+  { nameKey: "quiz_habit_quit_smoking",habitName: "Quit smoking",        icon: "ban-outline",        color: "#FFEAEA" },
+  { nameKey: "quiz_habit_caffeine",    habitName: "Reduce caffeine",     icon: "cafe-outline",       color: "#FFF4E3" },
+  { nameKey: "quiz_habit_eat_regular", habitName: "Eat healthy",         icon: "restaurant-outline", color: "#FFEAEA" },
+  { nameKey: "quiz_habit_meditate",    habitName: "Meditate",            icon: "leaf-outline",       color: "#EFE8FF" },
+  { nameKey: "quiz_habit_read",        habitName: "Read books",          icon: "book-outline",       color: "#FFF9E3" },
+  { nameKey: "quiz_habit_sleep",       habitName: "Sleep better",        icon: "moon-outline",       color: "#E8F0FF" },
+  { nameKey: "quiz_habit_journal",     habitName: "Journal",             icon: "pencil-outline",     color: "#F3FFE8" },
 ];
 
 export default function Quiz() {
   const [fontsLoaded] = useFonts({ Quicksand_600SemiBold, Quicksand_700Bold });
-  const { importHabits } = useHabits();
+  useHabits();
   const { t, language } = useLanguage();
   const qBold = language === "ru" ? undefined : "Quicksand_700Bold";
   const qSemi = language === "ru" ? undefined : "Quicksand_600SemiBold";
@@ -76,7 +76,12 @@ export default function Quiz() {
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState({});
   const [selectedOption, setSelectedOption] = useState(null);
+  const [selectedOptions, setSelectedOptions] = useState([]); // multi-select
   const [selectedHabits, setSelectedHabits] = useState([]);
+
+  // step 1 = q2 ("What would you like to focus on?") este multi-select
+  const MULTI_SELECT_STEP = 1;
+  const isMultiSelect = step === MULTI_SELECT_STEP;
 
   if (!fontsLoaded) return null;
 
@@ -85,44 +90,71 @@ export default function Quiz() {
     setAnswers((prev) => ({ ...prev, [questions[step].key]: option }));
   };
 
+  const toggleMultiOption = (option) => {
+    const exclusiveOpt = t("quiz_q2_opt4"); // "A bit of everything"
+    setSelectedOptions((prev) => {
+      if (option === exclusiveOpt) {
+        // exclusiv — dacă e deja singurul selectat, deselectează; altfel selectează doar el
+        return prev.length === 1 && prev[0] === exclusiveOpt ? [] : [exclusiveOpt];
+      }
+      // dacă "a bit of everything" era selectat, scoate-l
+      const without = prev.filter((o) => o !== exclusiveOpt);
+      if (without.includes(option)) {
+        return without.filter((o) => o !== option);
+      }
+      return [...without, option];
+    });
+  };
+
   const nextStep = () => {
-    setSelectedOption(null);
+    if (isMultiSelect) {
+      setAnswers((prev) => ({ ...prev, [questions[step].key]: selectedOptions }));
+      setSelectedOptions([]);
+    } else {
+      setSelectedOption(null);
+    }
     setStep((prev) => prev + 1);
   };
 
-  const toggleHabit = (name) => {
-    if (selectedHabits.includes(name)) {
-      setSelectedHabits(selectedHabits.filter((h) => h !== name));
+  const canGoNext = isMultiSelect ? selectedOptions.length > 0 : !!selectedOption;
+
+  // Store nameKey (language-independent) instead of translated name
+  const toggleHabit = (nameKey) => {
+    if (selectedHabits.includes(nameKey)) {
+      setSelectedHabits(selectedHabits.filter((h) => h !== nameKey));
     } else {
-      setSelectedHabits([...selectedHabits, name]);
+      setSelectedHabits([...selectedHabits, nameKey]);
     }
   };
 
   const finishQuiz = async () => {
-    // ✅ Salvăm obiecte complete, nu string-uri
-    const habitsToSave = selectedHabits.map((name) => {
-      // Căutăm în lista completă de habits pentru a lua emoji și tools
-      const fullHabit = ALL_HABITS.find((h) => h.name === name);
-      const goalDays = 30;
+    await AsyncStorage.setItem("quizAnswers", JSON.stringify(answers));
 
+    if (selectedHabits.length === 0) {
+      router.replace("/(tabs)/home");
+      return;
+    }
+
+    const habitObjects = selectedHabits.map((nameKey) => {
+      const def       = HEALTH_HABITS_DEF.find((h) => h.nameKey === nameKey);
+      const fullHabit = def ? ALL_HABITS.find((h) => h.name === def.habitName) : null;
       return {
-        name,
+        name:  fullHabit?.name  || t(nameKey),
         emoji: fullHabit?.emoji || "⭐",
         tools: fullHabit?.tools || [],
-        params: { days: "30" },
-        goalDays,
-        daysLeft: goalDays,
-        streak: 0,
-        lastCompletedDate: null,
       };
     });
 
-    await Promise.all([
-      importHabits(habitsToSave),
-      AsyncStorage.setItem("quizAnswers", JSON.stringify(answers)),
-    ]);
-
-    router.replace("/(tabs)/home");
+    const [first, ...rest] = habitObjects;
+    router.replace({
+      pathname: "/habitSetup",
+      params: {
+        habit:      first.name,
+        emoji:      first.emoji,
+        tools:      JSON.stringify(first.tools),
+        habitQueue: JSON.stringify(rest),
+      },
+    });
   };
 
   const progress = ((step + 1) / (questions.length + 1)) * 100;
@@ -144,21 +176,34 @@ export default function Quiz() {
         >
           <Text style={[styles.title, { fontFamily: qBold }]}>{questions[step].title}</Text>
 
-          {questions[step].options.map((option, i) => (
-            <Animated.View key={i} entering={FadeInDown.delay(i * 120)}>
-              <TouchableOpacity
-                style={[
-                  styles.option,
-                  selectedOption === option && styles.optionSelected,
-                ]}
-                onPress={() => selectOption(option)}
-              >
-                <Text style={[styles.optionText, { fontFamily: qSemi }]}>{option}</Text>
-              </TouchableOpacity>
-            </Animated.View>
-          ))}
+          {questions[step].options.map((option, i) => {
+            const isSelected = isMultiSelect
+              ? selectedOptions.includes(option)
+              : selectedOption === option;
+            return (
+              <Animated.View key={i} entering={FadeInDown.delay(i * 120)}>
+                <TouchableOpacity
+                  style={[
+                    styles.option,
+                    isSelected && styles.optionSelected,
+                    isMultiSelect && styles.optionRow,
+                  ]}
+                  onPress={() =>
+                    isMultiSelect ? toggleMultiOption(option) : selectOption(option)
+                  }
+                >
+                  <Text style={[styles.optionText, { fontFamily: qSemi }, isMultiSelect && { flex: 1 }]}>
+                    {option}
+                  </Text>
+                  {isMultiSelect && isSelected && (
+                    <Text style={styles.optionCheck}>✓</Text>
+                  )}
+                </TouchableOpacity>
+              </Animated.View>
+            );
+          })}
 
-          {selectedOption && (
+          {canGoNext && (
             <TouchableOpacity style={styles.nextBtn} onPress={nextStep}>
               <Text style={[styles.nextText, { fontFamily: qBold }]}>{t("quiz_next")}</Text>
             </TouchableOpacity>
@@ -173,7 +218,7 @@ export default function Quiz() {
             style={{ maxHeight: 380 }}
           >
             {healthHabits.map((habit, i) => {
-              const selected = selectedHabits.includes(habit.name);
+              const selected = selectedHabits.includes(habit.nameKey);
               return (
                 <Animated.View key={i} entering={FadeInDown.delay(i * 80)}>
                   <TouchableOpacity
@@ -182,7 +227,7 @@ export default function Quiz() {
                       { backgroundColor: habit.color },
                       selected && styles.selected,
                     ]}
-                    onPress={() => toggleHabit(habit.name)}
+                    onPress={() => toggleHabit(habit.nameKey)}
                   >
                     <Ionicons name={habit.icon} size={22} color="#444" />
                     <Text style={[styles.habitText, { fontFamily: qSemi }]}>{habit.name}</Text>
@@ -251,12 +296,22 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     alignItems: "center",
   },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
 
   optionSelected: {
     backgroundColor: "#FFEBF0",
   },
 
   optionText: {},
+  optionCheck: {
+    fontSize: 16,
+    color: "#FF7A8A",
+    fontWeight: "700",
+    marginLeft: 8,
+  },
 
   nextBtn: {
     marginTop: 10,

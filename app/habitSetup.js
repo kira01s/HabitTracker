@@ -11,14 +11,142 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+
+// ── Mini Calendar Picker (popup) ──────────────────────────────
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const DAYS   = ["Mo","Tu","We","Th","Fr","Sa","Su"];
+
+function CalendarPicker({ value, onChange }) {
+  const { t } = useLanguage();
+  const today = new Date();
+  const parsed = value ? (() => { const [d,m,y] = value.split("/"); return new Date(+y,+m-1,+d); })() : null;
+  const [show, setShow] = useState(false);
+  const [viewYear,  setViewYear]  = useState(parsed?.getFullYear()  ?? today.getFullYear());
+  const [viewMonth, setViewMonth] = useState(parsed?.getMonth()     ?? today.getMonth());
+
+  const firstDay = new Date(viewYear, viewMonth, 1);
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const cells = Array.from({ length: startOffset + daysInMonth }, (_, i) =>
+    i < startOffset ? null : i - startOffset + 1
+  );
+
+  const prevMonth = () => {
+    if (viewMonth === 0) { setViewMonth(11); setViewYear(y => y - 1); }
+    else setViewMonth(m => m - 1);
+  };
+  const nextMonth = () => {
+    if (viewMonth === 11) { setViewMonth(0); setViewYear(y => y + 1); }
+    else setViewMonth(m => m + 1);
+  };
+
+  const select = (day) => {
+    if (!day) return;
+    const dd = String(day).padStart(2,"0");
+    const mm = String(viewMonth + 1).padStart(2,"0");
+    onChange(`${dd}/${mm}/${viewYear}`);
+    setShow(false);
+  };
+
+  const isSelected = (day) => {
+    if (!day || !parsed) return false;
+    return parsed.getDate() === day && parsed.getMonth() === viewMonth && parsed.getFullYear() === viewYear;
+  };
+  const isPast = (day) => {
+    if (!day) return false;
+    return new Date(viewYear, viewMonth, day) < today;
+  };
+
+  return (
+    <View>
+      {/* Field — tap to open */}
+      <TouchableOpacity style={cal.field} onPress={() => setShow(s => !s)} activeOpacity={0.75}>
+        <Text style={value ? cal.fieldTxt : cal.fieldPlaceholder}>
+          {value ? `📅  ${value}` : t("cal_picker_placeholder")}
+        </Text>
+        <Text style={cal.fieldArrow}>{show ? "▲" : "▼"}</Text>
+      </TouchableOpacity>
+
+      {/* Popup calendar */}
+      {show && (
+        <View style={cal.popup}>
+          {/* Header */}
+          <View style={cal.header}>
+            <TouchableOpacity onPress={prevMonth} style={cal.navBtn}>
+              <Text style={cal.navTxt}>‹</Text>
+            </TouchableOpacity>
+            <Text style={cal.monthTxt}>{MONTHS[viewMonth]} {viewYear}</Text>
+            <TouchableOpacity onPress={nextMonth} style={cal.navBtn}>
+              <Text style={cal.navTxt}>›</Text>
+            </TouchableOpacity>
+          </View>
+          {/* Day labels */}
+          <View style={cal.dayLabels}>
+            {DAYS.map(d => <Text key={d} style={cal.dayLbl}>{d}</Text>)}
+          </View>
+          {/* Grid */}
+          <View style={cal.grid}>
+            {cells.map((day, i) => (
+              <TouchableOpacity
+                key={i}
+                style={[cal.cell, isSelected(day) && cal.cellSelected, isPast(day) && !isSelected(day) && cal.cellPast]}
+                onPress={() => select(day)}
+                disabled={!day || isPast(day)}
+                activeOpacity={0.75}
+              >
+                <Text style={[cal.cellTxt, isSelected(day) && cal.cellTxtSelected, isPast(day) && cal.cellTxtPast]}>
+                  {day ?? ""}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {value && (
+            <TouchableOpacity onPress={() => { onChange(""); setShow(false); }} style={cal.clearBtn}>
+              <Text style={cal.clearTxt}>{t("cal_picker_clear")}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const cal = StyleSheet.create({
+  field: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#F7F7F7", borderRadius: 15, paddingHorizontal: 14, paddingVertical: 14 },
+  fieldTxt: { fontSize: 15, color: "#333", fontWeight: "600" },
+  fieldPlaceholder: { fontSize: 15, color: "#bbb" },
+  fieldArrow: { fontSize: 12, color: "#9B72CF", fontWeight: "700" },
+  popup: { backgroundColor: "white", borderRadius: 16, padding: 12, marginTop: 6, borderWidth: 1, borderColor: "#E5E7EB", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 8, elevation: 4 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
+  navBtn: { padding: 6 },
+  navTxt: { fontSize: 22, color: "#9B72CF", fontWeight: "700", lineHeight: 24 },
+  monthTxt: { fontSize: 14, fontWeight: "700", color: "#2F3A4A" },
+  dayLabels: { flexDirection: "row", marginBottom: 4 },
+  dayLbl: { flex: 1, textAlign: "center", fontSize: 11, fontWeight: "700", color: "#9CA3AF" },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
+  cell: { width: "14.28%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 50 },
+  cellSelected: { backgroundColor: "#FF7A8A" },
+  cellPast: { opacity: 0.35 },
+  cellTxt: { fontSize: 13, color: "#374151", fontWeight: "500" },
+  cellTxtSelected: { color: "white", fontWeight: "700" },
+  cellTxtPast: { color: "#9CA3AF" },
+  clearBtn: { marginTop: 10, alignItems: "center", paddingVertical: 8, backgroundColor: "#FFF1F2", borderRadius: 10 },
+  clearTxt: { fontSize: 13, color: "#FF7A8A", fontWeight: "700" },
+});
 import { useHabits } from "../context/HabitContext";
 
 import { Ionicons } from "@expo/vector-icons";
 import { habits as ALL_HABITS } from "../data/habits";
 import { useLanguage } from "../context/LanguageContext";
 
+const formatThousands = (val) => {
+  const digits = val.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+};
+
 export default function HabitSetup() {
-  const { habit, emoji, tools } = useLocalSearchParams();
+  const { habit, emoji, tools, habitQueue } = useLocalSearchParams();
   const { habits, addHabit } = useHabits();
   const { t } = useLanguage();
 
@@ -43,8 +171,34 @@ export default function HabitSetup() {
   // toolNote & toolLink — dacă habitData le are, le afișăm
   const toolNote = habitData?.toolNote || null;
   const toolLink = habitData?.toolLink || null;
-  const toolLinkLabel = habitData?.toolLinkLabel || "Open tool";
+  const toolLinkLabel = habitData?.toolLinkLabel || t("open_tool");
   const [values, setValues] = useState({});
+  const [durationParts, setDurationParts] = useState({}); // { [key]: { h: "", m: "" } }
+
+  const setDurationPart = (key, part, val) => {
+    const cleaned = val.replace(/\D/g, "");
+    setDurationParts((prev) => {
+      const next = { ...prev, [key]: { ...(prev[key] || { h: "", m: "" }), [part]: cleaned } };
+      const h = parseInt(next[key].h || "0");
+      const m = parseInt(next[key].m || "0");
+      const total = h * 60 + m;
+      setValue(key, total > 0 ? total.toString() : "");
+      return next;
+    });
+  };
+
+  // Frequency selection
+  const WEEK_DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const [scheduleType, setScheduleType] = useState("everyday"); // "everyday" | "specific"
+  const [selectedDays, setSelectedDays] = useState([]);
+  const [gymNotes, setGymNotes] = useState({}); // { "Mon": "Legs: squats...", ... }
+  const isGym = habit === "Go to the gym";
+
+  const toggleDay = (day) => {
+    setSelectedDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  };
 
   const setValue = (key, val) => {
     setValues((prev) => ({ ...prev, [key]: val }));
@@ -54,19 +208,46 @@ export default function HabitSetup() {
     try {
       const exists = habits.find((h) => h.name === habit);
       if (!exists) {
-        const days = parseInt(values["days"] || values["duration"] || "30");
+        let days;
+        if (values["days"] || values["duration"]) {
+          days = parseInt(values["days"] || values["duration"]);
+        } else if (values["targetDate"]) {
+          const [dd, mm, yyyy] = values["targetDate"].split("/");
+          const target = new Date(parseInt(yyyy), parseInt(mm) - 1, parseInt(dd));
+          const now = new Date();
+          days = Math.max(1, Math.ceil((target - now) / (1000 * 60 * 60 * 24)));
+        } else {
+          days = 30;
+        }
+        const scheduleData = scheduleType === "specific" && selectedDays.length > 0
+          ? { scheduleDays: selectedDays, ...(isGym && Object.keys(gymNotes).length > 0 ? { gymNotes } : {}) }
+          : {};
         await addHabit({
           name: habit,
           emoji: emoji || "⭐",
           tools: tools ? JSON.parse(tools) : [],
-          params: values,
+          params: { ...values, ...scheduleData },
           goalDays: days,
           daysLeft: days,
           streak: 0,
           lastCompletedDate: null,
         });
       }
-      router.replace("/(tabs)/home");
+      const queue = habitQueue ? JSON.parse(habitQueue) : [];
+      if (queue.length > 0) {
+        const [next, ...rest] = queue;
+        router.replace({
+          pathname: "/habitSetup",
+          params: {
+            habit:      next.name,
+            emoji:      next.emoji,
+            tools:      JSON.stringify(next.tools),
+            habitQueue: JSON.stringify(rest),
+          },
+        });
+      } else {
+        router.replace("/(tabs)/home");
+      }
     } catch (e) {
       console.log(e);
     }
@@ -74,9 +255,13 @@ export default function HabitSetup() {
 
   // Params care nu sunt "days" (days e mereu prezent)
   const nonDayParams = params.filter((p) => p.key !== "days");
-  const allFilled = params.every(
-    (p) => values[p.key] && values[p.key].trim() !== "",
-  );
+  const hasDaysParam = params.some((p) => p.key === "days");
+  const queue = habitQueue ? JSON.parse(habitQueue) : [];
+  const isFromQuiz = !!habitQueue;
+  const totalInQueue = queue.length + 1; // current + remaining
+  const allFilled = params
+    .filter((p) => !p.optional)
+    .every((p) => values[p.key] && values[p.key].trim() !== "");
 
   return (
     <LinearGradient
@@ -84,14 +269,16 @@ export default function HabitSetup() {
       style={styles.container}
     >
       <View style={styles.topBar}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.backArrow}>‹</Text>
-          <Text style={styles.backText}>{t("back")}</Text>
-        </TouchableOpacity>
+        {!isFromQuiz && (
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => router.back()}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.backArrow}>‹</Text>
+            <Text style={styles.backText}>{t("back")}</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <KeyboardAvoidingView
@@ -105,6 +292,11 @@ export default function HabitSetup() {
           <Text style={styles.emoji}>{emoji || "⭐"}</Text>
           <Text style={styles.title}>{habit}</Text>
           <Text style={styles.subtitle}>{t("set_challenge")}</Text>
+          {isFromQuiz && (
+            <Text style={styles.quizProgress}>
+              {queue.length} {queue.length === 1 ? "habit" : "habits"} left to set up
+            </Text>
+          )}
 
           {/* ── TOOL NOTE BANNER ── */}
           {toolNote && (
@@ -119,7 +311,7 @@ export default function HabitSetup() {
                 <Text style={styles.toolBannerText}>{toolNote}</Text>
                 {toolLink && (
                   <TouchableOpacity
-                    onPress={() => router.push(toolLink)}
+                    onPress={() => router.push({ pathname: toolLink, params: { fromHabit: habit } })}
                     style={styles.toolBannerBtn}
                   >
                     <Text style={styles.toolBannerBtnText}>
@@ -136,46 +328,162 @@ export default function HabitSetup() {
             {params.map((param) => (
               <View key={param.key} style={styles.fieldGroup}>
                 <Text style={styles.label}>{param.label}</Text>
-                <View style={styles.inputRow}>
-                  <TextInput
-                    style={styles.input}
-                    placeholder={param.placeholder}
-                    placeholderTextColor="#bbb"
-                    keyboardType={param.keyboardType || "default"}
-                    value={values[param.key] || ""}
-                    onChangeText={(val) => setValue(param.key, val)}
+                {param.key === "targetDate" ? (
+                  <CalendarPicker
+                    value={values["targetDate"] || ""}
+                    onChange={(v) => setValue("targetDate", v)}
                   />
-                  {param.unit ? (
-                    <View style={styles.unitBadge}>
-                      <Text style={styles.unitText}>{param.unit}</Text>
+                ) : param.unit === "min" ? (
+                  <View style={styles.durationRow}>
+                    <View style={styles.durationPart}>
+                      <TextInput
+                        style={styles.durationInput}
+                        placeholder="0"
+                        placeholderTextColor="#bbb"
+                        keyboardType="numeric"
+                        value={(durationParts[param.key] || {}).h || ""}
+                        onChangeText={(val) => setDurationPart(param.key, "h", val)}
+                      />
+                      <Text style={styles.durationUnit}>h</Text>
                     </View>
-                  ) : null}
-                </View>
+                    <Text style={styles.durationSep}>:</Text>
+                    <View style={styles.durationPart}>
+                      <TextInput
+                        style={styles.durationInput}
+                        placeholder="00"
+                        placeholderTextColor="#bbb"
+                        keyboardType="numeric"
+                        value={(durationParts[param.key] || {}).m || ""}
+                        onChangeText={(val) => setDurationPart(param.key, "m", val)}
+                      />
+                      <Text style={styles.durationUnit}>min</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.inputRow}>
+                    <TextInput
+                      style={styles.input}
+                      placeholder={param.placeholder}
+                      placeholderTextColor="#bbb"
+                      keyboardType={param.keyboardType || "default"}
+                      value={
+                        param.keyboardType === "numeric"
+                          ? formatThousands(values[param.key] || "")
+                          : values[param.key] || ""
+                      }
+                      onChangeText={(val) => {
+                        const raw = param.keyboardType === "numeric"
+                          ? val.replace(/\./g, "")
+                          : val;
+                        setValue(param.key, raw);
+                      }}
+                    />
+                    {param.unit ? (
+                      <View style={styles.unitBadge}>
+                        <Text style={styles.unitText}>{param.unit}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                )}
               </View>
             ))}
 
             {/* QUICK OPTIONS pentru days */}
-            <Text style={styles.quickLabel}>{t("quick_duration")}</Text>
-            <View style={styles.quickRow}>
-              {["7", "14", "21", "30", "60", "90"].map((d) => (
+            {hasDaysParam && (
+              <>
+                <Text style={styles.quickLabel}>{t("quick_duration")}</Text>
+                <View style={styles.quickRow}>
+                  {["7", "14", "21", "30", "60", "90"].map((d) => (
+                    <TouchableOpacity
+                      key={d}
+                      style={[
+                        styles.quickChip,
+                        values["days"] === d && styles.quickChipActive,
+                      ]}
+                      onPress={() => setValue("days", d)}
+                    >
+                      <Text
+                        style={[
+                          styles.quickChipText,
+                          values["days"] === d && styles.quickChipTextActive,
+                        ]}
+                      >
+                        {d}d
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            )}
+
+            {/* ── FREQUENCY SECTION ── */}
+            <View style={styles.freqSection}>
+              <Text style={styles.freqTitle}>📅  {t("setup_frequency_title")}</Text>
+              <View style={styles.freqToggleRow}>
                 <TouchableOpacity
-                  key={d}
-                  style={[
-                    styles.quickChip,
-                    values["days"] === d && styles.quickChipActive,
-                  ]}
-                  onPress={() => setValue("days", d)}
+                  style={[styles.freqBtn, scheduleType === "everyday" && styles.freqBtnActive]}
+                  onPress={() => { setScheduleType("everyday"); setSelectedDays([]); }}
+                  activeOpacity={0.8}
                 >
-                  <Text
-                    style={[
-                      styles.quickChipText,
-                      values["days"] === d && styles.quickChipTextActive,
-                    ]}
-                  >
-                    {d}d
+                  <Text style={[styles.freqBtnTxt, scheduleType === "everyday" && styles.freqBtnTxtActive]}>
+                    🔄  {t("setup_every_day")}
                   </Text>
                 </TouchableOpacity>
-              ))}
+                <TouchableOpacity
+                  style={[styles.freqBtn, scheduleType === "specific" && styles.freqBtnActive]}
+                  onPress={() => setScheduleType("specific")}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.freqBtnTxt, scheduleType === "specific" && styles.freqBtnTxtActive]}>
+                    📌  {t("setup_specific_days")}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {scheduleType === "specific" && (
+                <>
+                  <View style={styles.dayRow}>
+                    {WEEK_DAYS.map((day) => (
+                      <TouchableOpacity
+                        key={day}
+                        style={[styles.dayChip, selectedDays.includes(day) && styles.dayChipActive]}
+                        onPress={() => toggleDay(day)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.dayChipTxt, selectedDays.includes(day) && styles.dayChipTxtActive]}>
+                          {day}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  {selectedDays.length === 0 && (
+                    <Text style={styles.dayHint}>{t("setup_days_hint")}</Text>
+                  )}
+
+                  {/* Gym workout notes per day */}
+                  {isGym && selectedDays.length > 0 && (
+                    <View style={styles.gymNotesWrap}>
+                      <Text style={styles.gymNotesTitle}>💪  {t("setup_gym_title")}</Text>
+                      <Text style={styles.gymNotesSub}>{t("setup_gym_desc")}</Text>
+                      {selectedDays.map((day) => (
+                        <View key={day} style={styles.gymNoteRow}>
+                          <View style={styles.gymNoteDay}>
+                            <Text style={styles.gymNoteDayTxt}>{day}</Text>
+                          </View>
+                          <TextInput
+                            style={styles.gymNoteInput}
+                            placeholder={t("setup_gym_placeholder")}
+                            placeholderTextColor="#bbb"
+                            value={gymNotes[day] || ""}
+                            onChangeText={(v) => setGymNotes((prev) => ({ ...prev, [day]: v }))}
+                            multiline
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </>
+              )}
             </View>
 
             {/* START BUTTON */}
@@ -239,7 +547,13 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 15,
     color: "#888",
-    marginBottom: 20,
+    marginBottom: 8,
+  },
+  quizProgress: {
+    fontSize: 13,
+    color: "#FF7A8A",
+    fontWeight: "600",
+    marginBottom: 16,
   },
 
   // ── Tool banner ──
@@ -297,6 +611,39 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  durationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  durationPart: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F7F7F7",
+    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    gap: 6,
+  },
+  durationInput: {
+    flex: 1,
+    fontSize: 20,
+    fontWeight: "700",
+    color: "#333",
+    paddingVertical: 10,
+    minWidth: 40,
+  },
+  durationUnit: {
+    fontSize: 14,
+    color: "#9B72CF",
+    fontWeight: "700",
+  },
+  durationSep: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#D1D5DB",
   },
   input: {
     flex: 1,
@@ -359,5 +706,129 @@ const styles = StyleSheet.create({
     color: "white",
     fontSize: 17,
     fontWeight: "700",
+  },
+
+  // Frequency
+  freqSection: {
+    marginBottom: 24,
+    borderTopWidth: 1,
+    borderTopColor: "#F3F4F6",
+    paddingTop: 20,
+  },
+  freqTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#374151",
+    marginBottom: 12,
+  },
+  freqToggleRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 14,
+  },
+  freqBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: "#F7F7F7",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderColor: "#E5E7EB",
+  },
+  freqBtnActive: {
+    backgroundColor: "#FF7A8A",
+    borderColor: "#FF7A8A",
+  },
+  freqBtnTxt: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#6B7280",
+  },
+  freqBtnTxtActive: {
+    color: "white",
+  },
+  dayRow: {
+    flexDirection: "row",
+    gap: 6,
+    flexWrap: "wrap",
+    marginBottom: 8,
+  },
+  dayChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1.5,
+    borderColor: "#E5E7EB",
+  },
+  dayChipActive: {
+    backgroundColor: "#7C3AED",
+    borderColor: "#7C3AED",
+  },
+  dayChipTxt: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#6B7280",
+  },
+  dayChipTxtActive: {
+    color: "white",
+  },
+  dayHint: {
+    fontSize: 12,
+    color: "#9CA3AF",
+    fontStyle: "italic",
+    marginTop: 4,
+  },
+
+  // Gym notes
+  gymNotesWrap: {
+    marginTop: 16,
+    backgroundColor: "#F5F3FF",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+  },
+  gymNotesTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#5B21B6",
+    marginBottom: 4,
+  },
+  gymNotesSub: {
+    fontSize: 12,
+    color: "#8B5CF6",
+    marginBottom: 12,
+  },
+  gymNoteRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    marginBottom: 10,
+  },
+  gymNoteDay: {
+    width: 40,
+    paddingVertical: 10,
+    alignItems: "center",
+    backgroundColor: "#7C3AED",
+    borderRadius: 10,
+  },
+  gymNoteDayTxt: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "white",
+  },
+  gymNoteInput: {
+    flex: 1,
+    backgroundColor: "white",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: "#374151",
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    minHeight: 42,
   },
 });

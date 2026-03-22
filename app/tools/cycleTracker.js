@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useLanguage } from "../../context/LanguageContext";
+import { useEffect, useRef, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -23,8 +24,14 @@ import {
 
 export default function CycleTracker() {
   const router = useRouter();
+  const { t } = useLanguage();
 
   const [date, setDate] = useState("");
+  const [day, setDay] = useState("");
+  const [month, setMonth] = useState("");
+  const [year, setYear] = useState("");
+  const monthRef = useRef(null);
+  const yearRef = useRef(null);
   const [phase, setPhase] = useState("");
   const [advice, setAdvice] = useState("");
   const [food, setFood] = useState("");
@@ -47,13 +54,22 @@ export default function CycleTracker() {
     setCalorieAdj(getCalorieAdjustment(p));
   };
 
+  const applyDate = (isoDate) => {
+    // isoDate = "YYYY-MM-DD"
+    const [y, m, d] = isoDate.split("-");
+    setDate(isoDate);
+    setDay(d || "");
+    setMonth(m || "");
+    setYear(y || "");
+  };
+
   const loadCycle = async () => {
     try {
       const stored = await AsyncStorage.getItem("cycleData");
       if (!stored) return;
       const data = JSON.parse(stored);
       if (!data?.date) return;
-      setDate(data.date);
+      applyDate(data.date);
       updatePhaseData(data.date);
     } catch (error) {
       console.log("Error loading cycle data:", error);
@@ -61,11 +77,15 @@ export default function CycleTracker() {
   };
 
   const saveCycle = async () => {
-    if (!date) return;
+    const d = day.padStart(2, "0");
+    const m = month.padStart(2, "0");
+    const y = year;
+    if (d.length < 2 || m.length < 2 || y.length < 4) return;
+    const iso = `${y}-${m}-${d}`;
     try {
-      const data = { date };
-      await AsyncStorage.setItem("cycleData", JSON.stringify(data));
-      updatePhaseData(date);
+      await AsyncStorage.setItem("cycleData", JSON.stringify({ date: iso }));
+      setDate(iso);
+      updatePhaseData(iso);
     } catch (error) {
       console.log("Error saving cycle:", error);
     }
@@ -74,9 +94,8 @@ export default function CycleTracker() {
   const markPeriodToday = async () => {
     const today = new Date().toISOString().split("T")[0];
     try {
-      const data = { date: today };
-      await AsyncStorage.setItem("cycleData", JSON.stringify(data));
-      setDate(today);
+      await AsyncStorage.setItem("cycleData", JSON.stringify({ date: today }));
+      applyDate(today);
       updatePhaseData(today);
     } catch (error) {
       console.log("Error saving period:", error);
@@ -93,46 +112,89 @@ export default function CycleTracker() {
         {/* Back button */}
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
           <Ionicons name="chevron-back" size={22} color="#A855F7" />
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{t("back")}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>🌸 Cycle Tracker</Text>
+        <Text style={styles.title}>{"🌸 " + t("ct_title")}</Text>
 
         {/* Input card */}
         <View style={styles.card}>
-          <Text style={styles.label}>First day of last period</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="YYYY-MM-DD"
-            value={date}
-            onChangeText={setDate}
-          />
+          <Text style={styles.label}>{t("ct_first_day")}</Text>
+          <View style={styles.dateRow}>
+            <View style={styles.dateField}>
+              <Text style={styles.dateFieldLabel}>{t("ct_day_label")}</Text>
+              <TextInput
+                style={styles.dateInput}
+                placeholder="01"
+                placeholderTextColor="#C4B5FD"
+                keyboardType="numeric"
+                maxLength={2}
+                value={day}
+                onChangeText={(v) => {
+                  setDay(v);
+                  if (v.length === 2) monthRef.current?.focus();
+                }}
+                returnKeyType="next"
+                onSubmitEditing={() => monthRef.current?.focus()}
+              />
+            </View>
+            <Text style={styles.dateSep}>/</Text>
+            <View style={styles.dateField}>
+              <Text style={styles.dateFieldLabel}>{t("ct_month_label")}</Text>
+              <TextInput
+                ref={monthRef}
+                style={styles.dateInput}
+                placeholder="01"
+                placeholderTextColor="#C4B5FD"
+                keyboardType="numeric"
+                maxLength={2}
+                value={month}
+                onChangeText={(v) => {
+                  setMonth(v);
+                  if (v.length === 2) yearRef.current?.focus();
+                }}
+                returnKeyType="next"
+                onSubmitEditing={() => yearRef.current?.focus()}
+              />
+            </View>
+            <Text style={styles.dateSep}>/</Text>
+            <View style={[styles.dateField, { flex: 2 }]}>
+              <Text style={styles.dateFieldLabel}>{t("ct_year_label")}</Text>
+              <TextInput
+                ref={yearRef}
+                style={styles.dateInput}
+                placeholder="2025"
+                placeholderTextColor="#C4B5FD"
+                keyboardType="numeric"
+                maxLength={4}
+                value={year}
+                onChangeText={setYear}
+                returnKeyType="done"
+                onSubmitEditing={saveCycle}
+              />
+            </View>
+          </View>
 
           <TouchableOpacity style={styles.button} onPress={saveCycle}>
-            <Text style={styles.buttonText}>Save cycle</Text>
+            <Text style={styles.buttonText}>{t("ct_save_cycle")}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.periodButton} onPress={markPeriodToday}>
-            <Text style={styles.periodButtonText}>🌸 Period started today</Text>
+            <Text style={styles.periodButtonText}>{t("ct_period_today")}</Text>
           </TouchableOpacity>
         </View>
 
         {/* Calorie link card — always visible */}
         <View style={styles.calorieLink}>
           <View style={styles.calorieLinkLeft}>
-            <Text style={styles.calorieLinkTitle}>🔥 Connects with Calorie Calculator</Text>
-            <Text style={styles.calorieLinkText}>
-              Your calorie needs shift throughout your cycle. In the Luteal phase
-              (before your period), your body burns up to 150 kcal more per day —
-              cravings are real, not weakness. Save your cycle date and your
-              Calorie Calculator will automatically adjust the numbers for you.
-            </Text>
+            <Text style={styles.calorieLinkTitle}>{t("ct_calorie_link")}</Text>
+            <Text style={styles.calorieLinkText}>{t("ct_calorie_link_text")}</Text>
           </View>
           <TouchableOpacity
             style={styles.calorieLinkBtn}
             onPress={() => router.push("/tools/calorieCalculator")}
           >
-            <Text style={styles.calorieLinkBtnText}>Open →</Text>
+            <Text style={styles.calorieLinkBtnText}>{t("ct_open_arrow")}</Text>
           </TouchableOpacity>
         </View>
 
@@ -150,7 +212,7 @@ export default function CycleTracker() {
 
             {/* Why section */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Why do I feel this way?</Text>
+              <Text style={styles.sectionTitle}>{t("ct_why_section")}</Text>
               <Text style={styles.sectionBody}>{moodInfo.why}</Text>
             </View>
 
@@ -158,7 +220,7 @@ export default function CycleTracker() {
 
             {/* Food advice */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>🍫 Food advice</Text>
+              <Text style={styles.sectionTitle}>{t("ct_food_advice")}</Text>
               <Text style={styles.sectionBody}>{food}</Text>
             </View>
 
@@ -166,7 +228,7 @@ export default function CycleTracker() {
 
             {/* Workout advice */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>🏋️ Workout advice</Text>
+              <Text style={styles.sectionTitle}>{t("ct_workout_advice")}</Text>
               <Text style={styles.sectionBody}>{workout}</Text>
             </View>
 
@@ -174,7 +236,7 @@ export default function CycleTracker() {
 
             {/* Mood & Energy */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>💬 Mood & Energy</Text>
+              <Text style={styles.sectionTitle}>{t("ct_mood_energy")}</Text>
               <Text style={styles.sectionBody}>{advice}</Text>
             </View>
 
@@ -184,11 +246,11 @@ export default function CycleTracker() {
             <View style={styles.section}>
               {calorieAdj > 0 ? (
                 <Text style={styles.calorieText}>
-                  🔥 Calorie adjustment: +{calorieAdj} kcal — Your body needs slightly more energy this phase.
+                  {t("ct_calorie_adj").replace("{{n}}", calorieAdj)}
                 </Text>
               ) : (
                 <Text style={styles.calorieText}>
-                  🔥 Calories: No adjustment needed this phase.
+                  {t("ct_no_adj")}
                 </Text>
               )}
             </View>
@@ -258,6 +320,42 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     marginBottom: 16,
     fontSize: 15,
+  },
+
+  dateRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 6,
+    marginBottom: 16,
+  },
+  dateField: {
+    flex: 1,
+    alignItems: "center",
+  },
+  dateFieldLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#A855F7",
+    letterSpacing: 1,
+    marginBottom: 4,
+  },
+  dateInput: {
+    width: "100%",
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#374151",
+    textAlign: "center",
+  },
+  dateSep: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#A855F7",
+    marginBottom: 10,
   },
 
   button: {

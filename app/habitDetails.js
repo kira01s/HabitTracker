@@ -17,6 +17,12 @@ import {
 import { useHabits } from "../context/HabitContext";
 import { habits as ALL_HABITS } from "../data/habits";
 import { useLanguage } from "../context/LanguageContext";
+import {
+  getCalorieAdjustment,
+  getCyclePhase,
+  getMoodInfo,
+  getPhaseAdvice,
+} from "../utils/cycleCalculations";
 
 const TODAY = new Date().toDateString();
 const CUP_ML = 250;
@@ -140,15 +146,22 @@ function WaterTracker({ habit }) {
 
   const loadData = async () => {
     try {
+      // waterGoal is always the source of truth — never override with stale waterData.goal
       const savedGoal = await AsyncStorage.getItem("waterGoal");
       if (savedGoal) setGoal(Number(savedGoal));
       const stored = await AsyncStorage.getItem("waterData");
       if (stored) {
         const data = JSON.parse(stored);
         if (data.date === TODAY) {
-          setDrank(data.drank || 0);
-          if (data.goal) setGoal(data.goal);
-        } else setDrank(0);
+          const fromHome = habit?.waterDate === TODAY ? habit?.waterTodayMl || 0 : 0;
+          setDrank(Math.max(data.drank || 0, fromHome));
+        } else {
+          const fromHome = habit?.waterDate === TODAY ? habit?.waterTodayMl || 0 : 0;
+          setDrank(fromHome);
+        }
+      } else {
+        const fromHome = habit?.waterDate === TODAY ? habit?.waterTodayMl || 0 : 0;
+        setDrank(fromHome);
       }
     } catch (e) {}
   };
@@ -200,6 +213,47 @@ function WaterTracker({ habit }) {
 
   return (
     <View style={styles.trackerCard}>
+      {/* Myth banner + calculator — sus, înainte de hydration */}
+      <View style={styles.mythBanner}>
+        <Text style={styles.mythText}>{t("water_myth")}</Text>
+      </View>
+      <TouchableOpacity
+        style={styles.calcToggle}
+        onPress={() => setShowCalc(!showCalc)}
+      >
+        <Ionicons name="calculator-outline" size={16} color="#2563EB" />
+        <Text style={styles.calcToggleText}>
+          {showCalc ? t("hide_calculator") : t("calculate_goal")}
+        </Text>
+        <Ionicons
+          name={showCalc ? "chevron-up" : "chevron-down"}
+          size={14}
+          color="#2563EB"
+        />
+      </TouchableOpacity>
+      {showCalc && (
+        <View style={styles.calcBox}>
+          <Text style={styles.calcLabel}>{t("your_weight_kg")}</Text>
+          <View style={styles.calcRow}>
+            <TextInput
+              style={styles.calcInput}
+              keyboardType="numeric"
+              placeholder="e.g. 65"
+              placeholderTextColor="#bbb"
+              value={weight}
+              onChangeText={setWeight}
+            />
+            <TouchableOpacity style={styles.calcBtn} onPress={calculateGoal}>
+              <Text style={styles.calcBtnText}>{t("calculate")}</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.calcHint}>{t("formula_water")}</Text>
+        </View>
+      )}
+
+      {/* Separator */}
+      <View style={styles.divider} />
+
       <Text style={styles.trackerTitle}>{t("hydration_today")}</Text>
       <View style={styles.waterProgressRow}>
         <Text style={styles.waterDrank}>
@@ -236,39 +290,6 @@ function WaterTracker({ habit }) {
           </TouchableOpacity>
         ))}
       </View>
-      <TouchableOpacity
-        style={styles.calcToggle}
-        onPress={() => setShowCalc(!showCalc)}
-      >
-        <Ionicons name="calculator-outline" size={16} color="#2563EB" />
-        <Text style={styles.calcToggleText}>
-          {showCalc ? t("hide_calculator") : t("calculate_goal")}
-        </Text>
-        <Ionicons
-          name={showCalc ? "chevron-up" : "chevron-down"}
-          size={14}
-          color="#2563EB"
-        />
-      </TouchableOpacity>
-      {showCalc && (
-        <View style={styles.calcBox}>
-          <Text style={styles.calcLabel}>{t("your_weight_kg")}</Text>
-          <View style={styles.calcRow}>
-            <TextInput
-              style={styles.calcInput}
-              keyboardType="numeric"
-              placeholder="e.g. 65"
-              placeholderTextColor="#bbb"
-              value={weight}
-              onChangeText={setWeight}
-            />
-            <TouchableOpacity style={styles.calcBtn} onPress={calculateGoal}>
-              <Text style={styles.calcBtnText}>{t("calculate")}</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.calcHint}>{t("formula_water")}</Text>
-        </View>
-      )}
     </View>
   );
 }
@@ -292,10 +313,12 @@ function SmokingTracker({ habit }) {
   const loadData = async () => {
     try {
       const stored = await AsyncStorage.getItem("smokingData");
-      if (!stored) return;
-      const data = JSON.parse(stored);
+      const data = stored ? JSON.parse(stored) : {};
       setHistory(data);
-      setTodayCount(data[TODAY] ?? 0);
+      // ia maximul dintre smokingData și cigarettesToday din home
+      const fromStorage = data[TODAY] ?? 0;
+      const fromHome = habit?.cigarettesDate === TODAY ? habit?.cigarettesToday || 0 : 0;
+      setTodayCount(Math.max(fromStorage, fromHome));
     } catch (e) {}
   };
 
@@ -437,12 +460,14 @@ function SmokingTracker({ habit }) {
 // Fasting Tracker — start/stop timer
 // ─────────────────────────────────────────────────────────────
 function FastingTracker({ habit }) {
-  const { completeHabit } = useHabits();
+  const { completeHabit, updateHabit } = useHabits();
   const { t } = useLanguage();
   const [startTime, setStartTime] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   const [history, setHistory] = useState([]);
+  const [editingHours, setEditingHours] = useState(false);
+  const [hoursInput, setHoursInput] = useState("");
   const intervalRef = useRef(null);
   const targetHours = parseFloat(habit?.params?.fastingHours || 16);
   const targetMs = targetHours * 3600 * 1000;
@@ -534,9 +559,43 @@ function FastingTracker({ habit }) {
       <Text style={styles.trackerTitle}>{t("fasting_timer")}</Text>
       <View style={styles.fastingGoalRow}>
         <Ionicons name="time-outline" size={16} color="#7C3AED" />
-        <Text style={styles.fastingGoalText}>
-          {t("fasting_goal").replace("{{h}}", targetHours)}
-        </Text>
+        {editingHours ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <TextInput
+              style={styles.paramInput}
+              value={hoursInput}
+              onChangeText={setHoursInput}
+              keyboardType="numeric"
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={async () => {
+                const h = parseFloat(hoursInput);
+                if (!isNaN(h) && h > 0) {
+                  await updateHabit(habit.id ?? habit.name, {
+                    params: { ...habit.params, fastingHours: String(h) },
+                  });
+                }
+                setEditingHours(false);
+              }}
+              onBlur={async () => {
+                const h = parseFloat(hoursInput);
+                if (!isNaN(h) && h > 0) {
+                  await updateHabit(habit.id ?? habit.name, {
+                    params: { ...habit.params, fastingHours: String(h) },
+                  });
+                }
+                setEditingHours(false);
+              }}
+            />
+            <Text style={styles.fastingGoalText}>h fasting goal</Text>
+          </View>
+        ) : (
+          <TouchableOpacity onPress={() => { setHoursInput(String(targetHours)); setEditingHours(true); }}>
+            <Text style={styles.fastingGoalText}>
+              {t("fasting_goal").replace("{{h}}", targetHours)} ✎
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Timer display */}
@@ -848,8 +907,24 @@ function LanguageTracker({ habit }) {
   const loadData = async () => {
     try {
       const stored = await AsyncStorage.getItem(`languages_${habit.name}`);
-      if (!stored) return;
-      setLanguages(JSON.parse(stored));
+      if (stored) {
+        setLanguages(JSON.parse(stored));
+        return;
+      }
+      // Auto-populate from habit params on first open
+      const langName = habit.params?.languageName;
+      if (langName) {
+        const initial = [{
+          id: Date.now().toString(),
+          name: langName,
+          streak: 0,
+          todayMinutes: 0,
+          todayDate: "",
+          lastStudied: "",
+        }];
+        setLanguages(initial);
+        await AsyncStorage.setItem(`languages_${habit.name}`, JSON.stringify(initial));
+      }
     } catch (e) {}
   };
 
@@ -1024,7 +1099,34 @@ function LanguageTracker({ habit }) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Sleep Tracker (embedded) — reads from sleepData
+// Sleep Tracker helpers
+// ─────────────────────────────────────────────────────────────
+function sleepCalcStreak(entries) {
+  let streak = 0;
+  const d = new Date();
+  while (true) {
+    const key = d.toISOString().split("T")[0];
+    if (entries[key]) { streak++; d.setDate(d.getDate() - 1); }
+    else break;
+  }
+  return streak;
+}
+function sleepCalcAvg(entries) {
+  const vals = Object.values(entries).map((e) => e.hours).filter(Boolean);
+  if (!vals.length) return null;
+  return (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+}
+function sleepRec(hours, quality) {
+  if (!hours) return null;
+  if (hours < 6) return { emoji: "⚠️", color: "#EF4444", title: "Too little sleep", text: "You're sleeping under 6 hours. Try going to bed 30 min earlier tonight." };
+  if (hours > 9) return { emoji: "💤", color: "#F59E0B", title: "Oversleeping", text: "Sleeping over 9 hours can leave you feeling groggy. Keep a consistent wake-up time." };
+  if (quality <= 2) return { emoji: "🌙", color: "#8B5CF6", title: "Poor sleep quality", text: "Avoid screens 1h before bed, keep your room cool (18°C), limit caffeine after 2pm." };
+  if (hours >= 7 && hours <= 9 && quality >= 4) return { emoji: "✨", color: "#10B981", title: "Well rested!", text: "You're hitting the sweet spot. Good sleep supports memory and muscle recovery." };
+  return { emoji: "👍", color: "#3B82F6", title: "Decent sleep", text: "Aim for 7–9 hours with consistent bed and wake times to improve quality over time." };
+}
+
+// ─────────────────────────────────────────────────────────────
+// Sleep Tracker (embedded) — dark purple design
 // ─────────────────────────────────────────────────────────────
 function SleepTrackerEmbed({ habit }) {
   const { completeHabit } = useHabits();
@@ -1038,11 +1140,7 @@ function SleepTrackerEmbed({ habit }) {
   const [savedToday, setSavedToday] = useState(false);
   const targetHours = parseFloat(habit?.params?.targetHours || 0);
 
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, []),
-  );
+  useFocusEffect(useCallback(() => { loadData(); }, []));
 
   const loadData = async () => {
     try {
@@ -1072,19 +1170,13 @@ function SleepTrackerEmbed({ habit }) {
     if (!quality) return;
     const hours = calcHours();
     const todayKey = new Date().toISOString().split("T")[0];
-    const newEntries = {
-      ...entries,
-      [todayKey]: { hours, quality, bedHour, bedMin, wakeHour, wakeMin },
-    };
+    const newEntries = { ...entries, [todayKey]: { hours, quality, bedHour, bedMin, wakeHour, wakeMin } };
     setEntries(newEntries);
     setSavedToday(true);
     try {
       await AsyncStorage.setItem("sleepData", JSON.stringify(newEntries));
     } catch (e) {}
-    if (
-      (!targetHours || hours >= targetHours) &&
-      habit.lastCompletedDate !== TODAY
-    ) {
+    if ((!targetHours || hours >= targetHours) && habit.lastCompletedDate !== TODAY) {
       await completeHabit(habit.id ?? habit.name);
     }
   };
@@ -1098,225 +1190,341 @@ function SleepTrackerEmbed({ habit }) {
   ];
 
   const hours = calcHours();
+  const todayKey = new Date().toISOString().split("T")[0];
+  const todayEntry = entries[todayKey];
+  const streak = sleepCalcStreak(entries);
+  const avg = sleepCalcAvg(entries);
+  const rec = todayEntry ? sleepRec(todayEntry.hours, todayEntry.quality) : null;
 
-  // Last 7 days chart
   const last7 = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
     const key = d.toISOString().split("T")[0];
-    return {
-      key,
-      label: d.toLocaleDateString("en", { weekday: "short" }),
-      hours: entries[key]?.hours || 0,
-      isToday: key === new Date().toISOString().split("T")[0],
-    };
+    return { key, label: d.toLocaleDateString("en", { weekday: "short" }), hours: entries[key]?.hours || 0, isToday: key === todayKey };
   });
 
+  const ALL_HOURS = Array.from({ length: 24 }, (_, i) => i);
+  const MINUTES = [0, 15, 30, 45];
+
   return (
-    <View style={styles.trackerCard}>
-      <Text style={styles.trackerTitle}>{t("sleep_log")}</Text>
-      {targetHours > 0 && (
-        <View style={styles.sleepGoalRow}>
-          <Ionicons name="moon-outline" size={16} color="#6D28D9" />
-          <Text style={styles.sleepGoalText}>
-            {t("target_sleep").replace("{{h}}", targetHours)}
+    <LinearGradient colors={["#1E1B4B", "#312E81", "#4C1D95"]} style={se.wrap}>
+      <Text style={se.title}>🌙 Sleep Tracker</Text>
+      <Text style={se.subtitle}>{t("sleep_log")}</Text>
+
+      {/* Stats */}
+      <View style={se.statsRow}>
+        <View style={se.statCard}>
+          <Text style={se.statVal}>{streak}</Text>
+          <Text style={se.statLbl}>day streak</Text>
+        </View>
+        <View style={[se.statCard, se.statCardMid]}>
+          <Text style={se.statVal}>{avg ?? "—"}</Text>
+          <Text style={se.statLbl}>avg hours</Text>
+        </View>
+        <View style={se.statCard}>
+          <Text style={se.statVal}>
+            {todayEntry ? (QUALITY_OPTIONS.find((q) => q.value === todayEntry.quality)?.emoji ?? "—") : "—"}
           </Text>
+          <Text style={se.statLbl}>last night</Text>
+        </View>
+      </View>
+
+      {/* Weekly chart */}
+      <View style={se.card}>
+        <Text style={se.cardTitle}>This week</Text>
+        <View style={se.chart}>
+          {last7.map((day, i) => {
+            const barH = day.hours ? Math.max((day.hours / 10) * 80, 6) : 4;
+            return (
+              <View key={i} style={se.chartCol}>
+                {day.hours > 0 && <Text style={se.chartHours}>{day.hours}h</Text>}
+                <View style={se.chartTrack}>
+                  <View style={[se.chartBar, { height: barH, backgroundColor: day.isToday ? "#6D28D9" : day.hours >= 7 ? "#A78BFA" : day.hours > 0 ? "#F9A8D4" : "#3730A3" }]} />
+                </View>
+                <Text style={[se.chartDay, day.isToday && se.chartDayToday]}>{day.label}</Text>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Log form */}
+      <View style={se.card}>
+        <Text style={se.cardTitle}>{savedToday ? "✅ Logged today" : "Log last night"}</Text>
+
+        {/* Bedtime */}
+        <Text style={se.pickerLabel}>🛏  {t("bedtime")}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={se.hourScroll}>
+          {ALL_HOURS.map((h) => (
+            <TouchableOpacity key={h} style={[se.hourChip, bedHour === h && se.hourChipActive]} onPress={() => setBedHour(h)}>
+              <Text style={[se.hourTxt, bedHour === h && se.hourTxtActive]}>{String(h).padStart(2,"0")}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+        <View style={se.minRow}>
+          {MINUTES.map((m) => (
+            <TouchableOpacity key={m} style={[se.minChip, bedMin === m && se.minChipActive]} onPress={() => setBedMin(m)}>
+              <Text style={[se.minTxt, bedMin === m && se.minTxtActive]}>:{String(m).padStart(2,"0")}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Wake up */}
+        <Text style={[se.pickerLabel, { marginTop: 14 }]}>⏰  {t("wake_up")}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={se.hourScroll}>
+          {ALL_HOURS.map((h) => (
+            <TouchableOpacity key={h} style={[se.hourChip, wakeHour === h && se.hourChipActive]} onPress={() => setWakeHour(h)}>
+              <Text style={[se.hourTxt, wakeHour === h && se.hourTxtActive]}>{String(h).padStart(2,"0")}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+        <View style={se.minRow}>
+          {MINUTES.map((m) => (
+            <TouchableOpacity key={m} style={[se.minChip, wakeMin === m && se.minChipActive]} onPress={() => setWakeMin(m)}>
+              <Text style={[se.minTxt, wakeMin === m && se.minTxtActive]}>:{String(m).padStart(2,"0")}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Hours preview */}
+        <View style={se.preview}>
+          <Text style={se.previewTxt}>
+            That's <Text style={se.previewBold}>{hours}h</Text> of sleep
+            {targetHours > 0 ? <Text style={se.previewGoal}> · goal {targetHours}h</Text> : null}
+          </Text>
+        </View>
+
+        {/* Quality */}
+        <Text style={se.qualLabel}>{t("sleep_quality")}</Text>
+        <View style={se.qualRow}>
+          {QUALITY_OPTIONS.map((opt) => (
+            <TouchableOpacity key={opt.value} style={[se.qualBtn, quality === opt.value && se.qualBtnActive]} onPress={() => setQuality(opt.value)}>
+              <Text style={se.qualEmoji}>{opt.emoji}</Text>
+              <Text style={[se.qualTxt, quality === opt.value && se.qualTxtActive]}>{opt.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <TouchableOpacity style={[se.saveBtn, !quality && se.saveBtnDisabled]} onPress={saveToday} disabled={!quality}>
+          <LinearGradient colors={quality ? ["#7C3AED","#6D28D9"] : ["#4B5563","#4B5563"]} start={{x:0,y:0}} end={{x:1,y:1}} style={se.saveBtnGrad}>
+            <Text style={se.saveTxt}>{savedToday ? t("update_sleep") : t("save_sleep")}</Text>
+          </LinearGradient>
+        </TouchableOpacity>
+      </View>
+
+      {/* Recommendation */}
+      {rec && (
+        <View style={[se.recCard, { borderLeftColor: rec.color }]}>
+          <Text style={se.recEmoji}>{rec.emoji}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[se.recTitle, { color: rec.color }]}>{rec.title}</Text>
+            <Text style={se.recText}>{rec.text}</Text>
+          </View>
         </View>
       )}
 
-      {/* Bedtime & Wake pickers */}
-      <View style={styles.sleepTimeRow}>
-        <View style={styles.sleepTimeBox}>
-          <Text style={styles.sleepTimeLabel}>{t("bedtime")}</Text>
-          <View style={styles.sleepTimePicker}>
-            <TouchableOpacity
-              onPress={() => setBedHour((h) => (h - 1 + 24) % 24)}
-              style={styles.sleepArrow}
-            >
-              <Text style={styles.sleepArrowText}>▲</Text>
-            </TouchableOpacity>
-            <Text style={styles.sleepTimeValue}>
-              {String(bedHour).padStart(2, "0")}:
-              {String(bedMin).padStart(2, "0")}
-            </Text>
-            <TouchableOpacity
-              onPress={() => setBedHour((h) => (h + 1) % 24)}
-              style={styles.sleepArrow}
-            >
-              <Text style={styles.sleepArrowText}>▼</Text>
-            </TouchableOpacity>
+      {/* Tips */}
+      <View style={se.tipsCard}>
+        <Text style={se.tipsTitle}>💡 Sleep hygiene tips</Text>
+        {[
+          { icon: "📵", tip: "No screens 1 hour before bed" },
+          { icon: "🌡️", tip: "Keep your room at 18–20°C" },
+          { icon: "☕", tip: "No caffeine after 2pm" },
+          { icon: "⏰", tip: "Same wake-up time every day" },
+          { icon: "🌒", tip: "Keep the room dark and quiet" },
+        ].map((item, i) => (
+          <View key={i} style={se.tipRow}>
+            <Text style={se.tipIcon}>{item.icon}</Text>
+            <Text style={se.tipTxt}>{item.tip}</Text>
           </View>
-          <View style={styles.sleepMinRow}>
-            {[0, 15, 30, 45].map((m) => (
-              <TouchableOpacity
-                key={m}
-                style={[
-                  styles.sleepMinChip,
-                  bedMin === m && styles.sleepMinChipActive,
-                ]}
-                onPress={() => setBedMin(m)}
-              >
-                <Text
-                  style={[
-                    styles.sleepMinText,
-                    bedMin === m && styles.sleepMinTextActive,
-                  ]}
-                >
-                  :{String(m).padStart(2, "0")}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-        <View style={styles.sleepTimeBox}>
-          <Text style={styles.sleepTimeLabel}>{t("wake_up")}</Text>
-          <View style={styles.sleepTimePicker}>
-            <TouchableOpacity
-              onPress={() => setWakeHour((h) => (h - 1 + 24) % 24)}
-              style={styles.sleepArrow}
-            >
-              <Text style={styles.sleepArrowText}>▲</Text>
-            </TouchableOpacity>
-            <Text style={styles.sleepTimeValue}>
-              {String(wakeHour).padStart(2, "0")}:
-              {String(wakeMin).padStart(2, "0")}
-            </Text>
-            <TouchableOpacity
-              onPress={() => setWakeHour((h) => (h + 1) % 24)}
-              style={styles.sleepArrow}
-            >
-              <Text style={styles.sleepArrowText}>▼</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.sleepMinRow}>
-            {[0, 15, 30, 45].map((m) => (
-              <TouchableOpacity
-                key={m}
-                style={[
-                  styles.sleepMinChip,
-                  wakeMin === m && styles.sleepMinChipActive,
-                ]}
-                onPress={() => setWakeMin(m)}
-              >
-                <Text
-                  style={[
-                    styles.sleepMinText,
-                    wakeMin === m && styles.sleepMinTextActive,
-                  ]}
-                >
-                  :{String(m).padStart(2, "0")}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.sleepHoursPreview}>
-        <Text style={styles.sleepHoursText}>
-          {t("sleep_hours_preview").replace("{{h}}", hours)}
-        </Text>
-      </View>
-
-      {/* Quality */}
-      <Text style={styles.sleepQualityLabel}>{t("sleep_quality")}</Text>
-      <View style={styles.sleepQualityRow}>
-        {QUALITY_OPTIONS.map((opt) => (
-          <TouchableOpacity
-            key={opt.value}
-            style={[
-              styles.sleepQualityBtn,
-              quality === opt.value && styles.sleepQualityBtnActive,
-            ]}
-            onPress={() => setQuality(opt.value)}
-          >
-            <Text style={styles.sleepQualityEmoji}>{opt.emoji}</Text>
-            <Text
-              style={[
-                styles.sleepQualityText,
-                quality === opt.value && styles.sleepQualityTextActive,
-              ]}
-            >
-              {opt.label}
-            </Text>
-          </TouchableOpacity>
         ))}
       </View>
-
-      <TouchableOpacity
-        style={[styles.sleepSaveBtn, !quality && { opacity: 0.4 }]}
-        onPress={saveToday}
-        disabled={!quality}
-      >
-        <Text style={styles.sleepSaveBtnText}>
-          {savedToday ? t("update_sleep") : t("save_sleep")}
-        </Text>
-      </TouchableOpacity>
-
-      {/* Mini week chart */}
-      <View style={styles.sleepChart}>
-        {last7.map((d, i) => {
-          const barH = d.hours ? Math.max((d.hours / 10) * 50, 4) : 4;
-          return (
-            <View key={i} style={styles.sleepChartCol}>
-              {d.hours > 0 && (
-                <Text style={styles.sleepChartHours}>{d.hours}h</Text>
-              )}
-              <View style={styles.sleepChartTrack}>
-                <View
-                  style={[
-                    styles.sleepChartBar,
-                    {
-                      height: barH,
-                      backgroundColor: d.isToday
-                        ? "#6D28D9"
-                        : d.hours >= 7
-                          ? "#A78BFA"
-                          : d.hours > 0
-                            ? "#F9A8D4"
-                            : "#E5E7EB",
-                    },
-                  ]}
-                />
-              </View>
-              <Text
-                style={[
-                  styles.sleepChartDay,
-                  d.isToday && { color: "#6D28D9", fontWeight: "700" },
-                ]}
-              >
-                {d.label}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-    </View>
+    </LinearGradient>
   );
 }
+
+const se = StyleSheet.create({
+  wrap: { width: "100%", borderRadius: 20, padding: 20, marginBottom: 16, overflow: "hidden" },
+  title: { fontSize: 26, fontWeight: "800", color: "#F5F3FF", marginBottom: 2 },
+  subtitle: { fontSize: 13, color: "#A78BFA", marginBottom: 18 },
+  statsRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  statCard: { flex: 1, backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 14, padding: 12, alignItems: "center", borderWidth: 1, borderColor: "rgba(167,139,250,0.2)" },
+  statCardMid: { backgroundColor: "rgba(109,40,217,0.3)", borderColor: "rgba(167,139,250,0.4)" },
+  statVal: { fontSize: 22, fontWeight: "800", color: "#F5F3FF" },
+  statLbl: { fontSize: 10, color: "#A78BFA", marginTop: 2 },
+  card: { backgroundColor: "rgba(255,255,255,0.07)", borderRadius: 20, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: "rgba(167,139,250,0.15)" },
+  cardTitle: { fontSize: 15, fontWeight: "700", color: "#E9D5FF", marginBottom: 10 },
+  chart: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", height: 90, paddingTop: 20, paddingBottom: 4 },
+  chartCol: { alignItems: "center", flex: 1 },
+  chartTrack: { height: 80, justifyContent: "flex-end", width: "60%" },
+  chartBar: { width: "100%", borderRadius: 6 },
+  chartHours: { fontSize: 9, color: "#A78BFA", marginBottom: 3 },
+  chartDay: { fontSize: 10, color: "#6B7280", marginTop: 5, fontWeight: "500" },
+  chartDayToday: { color: "#A78BFA", fontWeight: "700" },
+  pickerLabel: { fontSize: 13, fontWeight: "700", color: "#E9D5FF", marginBottom: 8 },
+  hourScroll: { gap: 6, paddingBottom: 2 },
+  hourChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.08)" },
+  hourChipActive: { backgroundColor: "#6D28D9" },
+  hourTxt: { fontSize: 13, fontWeight: "600", color: "#9CA3AF" },
+  hourTxtActive: { color: "#fff" },
+  minRow: { flexDirection: "row", gap: 8, marginTop: 8 },
+  minChip: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.08)" },
+  minChipActive: { backgroundColor: "#6D28D9" },
+  minTxt: { fontSize: 13, fontWeight: "600", color: "#9CA3AF" },
+  minTxtActive: { color: "#fff" },
+  preview: { backgroundColor: "rgba(109,40,217,0.25)", borderRadius: 12, paddingVertical: 10, alignItems: "center", marginTop: 14, marginBottom: 14 },
+  previewTxt: { fontSize: 14, color: "#DDD6FE" },
+  previewBold: { fontWeight: "800", fontSize: 18, color: "#A78BFA" },
+  previewGoal: { fontSize: 13, color: "#C4B5FD" },
+  qualLabel: { fontSize: 13, fontWeight: "700", color: "#E9D5FF", marginBottom: 10 },
+  qualRow: { flexDirection: "row", gap: 6, marginBottom: 16 },
+  qualBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.06)", borderWidth: 1, borderColor: "rgba(167,139,250,0.15)" },
+  qualBtnActive: { backgroundColor: "rgba(109,40,217,0.4)", borderColor: "#7C3AED" },
+  qualEmoji: { fontSize: 18, marginBottom: 3 },
+  qualTxt: { fontSize: 9, color: "#9CA3AF", fontWeight: "500" },
+  qualTxtActive: { color: "#E9D5FF" },
+  saveBtn: { borderRadius: 14, overflow: "hidden" },
+  saveBtnDisabled: { opacity: 0.5 },
+  saveBtnGrad: { paddingVertical: 14, alignItems: "center" },
+  saveTxt: { color: "#fff", fontSize: 15, fontWeight: "700" },
+  recCard: { backgroundColor: "rgba(255,255,255,0.07)", borderRadius: 16, padding: 16, marginBottom: 12, borderLeftWidth: 4, flexDirection: "row", gap: 12, alignItems: "flex-start", borderWidth: 1, borderColor: "rgba(167,139,250,0.1)" },
+  recEmoji: { fontSize: 26, marginTop: 2 },
+  recTitle: { fontSize: 14, fontWeight: "700", marginBottom: 4 },
+  recText: { fontSize: 12, color: "#C4B5FD", lineHeight: 18 },
+  tipsCard: { backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 16, padding: 16, marginBottom: 4, borderWidth: 1, borderColor: "rgba(167,139,250,0.1)" },
+  tipsTitle: { fontSize: 13, fontWeight: "700", color: "#E9D5FF", marginBottom: 12 },
+  tipRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8 },
+  tipIcon: { fontSize: 16, width: 24 },
+  tipTxt: { fontSize: 12, color: "#C4B5FD", lineHeight: 18, flex: 1 },
+});
 
 // ─────────────────────────────────────────────────────────────
 // Finance Tracker
 // ─────────────────────────────────────────────────────────────
+const CURRENCIES = [
+  { code: "RON", symbol: "RON", flag: "🇷🇴" },
+  { code: "EUR", symbol: "€",   flag: "🇪🇺" },
+  { code: "USD", symbol: "$",   flag: "🇺🇸" },
+  { code: "GBP", symbol: "£",   flag: "🇬🇧" },
+  { code: "MDL", symbol: "MDL", flag: "🇲🇩" },
+  { code: "UAH", symbol: "₴",   flag: "🇺🇦" },
+];
+
+const FINANCE_CATEGORIES = [
+  "Food","Groceries","Transport","Rent","Utilities",
+  "Entertainment","Shopping","Health","Personal Care",
+  "Education","Travel","Insurance","Subscriptions",
+  "Sports","Gifts","Other",
+];
+const CAT_COLORS = {
+  Food: "#F59E0B", Groceries: "#84CC16", Transport: "#3B82F6",
+  Rent: "#6366F1", Utilities: "#0EA5E9", Entertainment: "#8B5CF6",
+  Shopping: "#EC4899", Health: "#10B981", "Personal Care": "#F472B6",
+  Education: "#06B6D4", Travel: "#F97316", Insurance: "#64748B",
+  Subscriptions: "#A855F7", Sports: "#22C55E", Gifts: "#EF4444", Other: "#6B7280",
+};
+const CAT_EMOJIS = {
+  Food: "🍔", Groceries: "🛒", Transport: "🚗",
+  Rent: "🏠", Utilities: "💡", Entertainment: "🎬",
+  Shopping: "🛍️", Health: "💊", "Personal Care": "🧴",
+  Education: "📚", Travel: "✈️", Insurance: "🛡️",
+  Subscriptions: "📱", Sports: "🏋️", Gifts: "🎁", Other: "📦",
+};
+
+// Parse "DD/MM/YYYY" → months remaining from now
+function monthsUntil(dateStr) {
+  if (!dateStr) return null;
+  const parts = dateStr.split("/");
+  if (parts.length !== 3) return null;
+  const d = parseInt(parts[0]);
+  const m = parseInt(parts[1]) - 1;
+  const y = parseInt(parts[2]);
+  if (isNaN(d) || isNaN(m) || isNaN(y)) return null;
+  const now = new Date();
+  const target = new Date(y, m, d);
+  if (target <= now) return 1;
+  const diff = (y - now.getFullYear()) * 12 + (m - now.getMonth());
+  return Math.max(diff, 1);
+}
+
+function generatePlans(budget, goal, currentSavings, avgMonthlyExpenses, targetDate) {
+  const remaining    = Math.max(goal - currentSavings, 0);
+  const monthsLeft   = monthsUntil(targetDate);
+  // What's actually available to save each month after real expenses
+  const maxSaveable  = Math.max(budget - avgMonthlyExpenses, 0);
+
+  if (maxSaveable <= 0 || remaining <= 0) return [];
+
+  // Plans are percentages of what's realistically saveable — never exceeds income
+  const defs = [
+    { key: "light",  emoji: "🌱", label: "Light",  pct: 0.25, color: "#10B981", bg: "#F0FDF4" },
+    { key: "medium", emoji: "⚖️",  label: "Medium", pct: 0.50, color: "#F59E0B", bg: "#FFFBEB" },
+    { key: "hard",   emoji: "🔥", label: "Hard",   pct: 0.80, color: "#EF4444", bg: "#FEF2F2" },
+  ];
+
+  return defs.map(d => {
+    const save         = Math.max(Math.round(maxSaveable * d.pct), 1);
+    const monthsToGoal = Math.ceil(remaining / save);
+    const reachDate    = (() => {
+      const dt = new Date();
+      dt.setMonth(dt.getMonth() + monthsToGoal);
+      return dt.toLocaleDateString("en", { month: "long", year: "numeric" });
+    })();
+    const dailyBudget  = Math.max((budget - save) / 30, 0);
+    const vsDeadline   = monthsLeft ? monthsToGoal - monthsLeft : null;
+
+    // What user WILL have by deadline (even if goal not reached)
+    const projectedByDeadline = monthsLeft
+      ? Math.min(currentSavings + save * monthsLeft, goal)
+      : null;
+    const shortfall = monthsLeft && projectedByDeadline !== null
+      ? Math.max(goal - (currentSavings + save * monthsLeft), 0)
+      : 0;
+    const canReachByDeadline = shortfall === 0;
+
+    return { ...d, save, monthsToGoal, reachDate, dailyBudget, vsDeadline, projectedByDeadline, shortfall, canReachByDeadline };
+  });
+}
+
 function FinanceTracker({ habit }) {
   const { t } = useLanguage();
-  const [expenses, setExpenses] = useState([]);
-  const [savings, setSavings] = useState(0);
-  const [showAddExpense, setShowAddExpense] = useState(false);
-  const [expenseAmount, setExpenseAmount] = useState("");
-  const [expenseLabel, setExpenseLabel] = useState("");
-  const [expenseCategory, setExpenseCategory] = useState("Food");
-  const [addSavingsAmount, setAddSavingsAmount] = useState("");
-  const [showAddSavings, setShowAddSavings] = useState(false);
 
-  const monthlyBudget = parseFloat(habit?.params?.monthlyBudget || 0);
-  const savingsGoal = parseFloat(habit?.params?.savingsGoal || 0);
+  // ── Persisted state ──
+  const [expenses,      setExpenses]      = useState([]);
+  const [savings,       setSavings]       = useState(0);
+  const [currency,      setCurrency]      = useState("RON");
+  // Monthly budget editable per month (overrides habit.params)
+  const [monthlyBudget, setMonthlyBudget] = useState(parseFloat(habit?.params?.monthlyBudget || 0));
+  // Selected savings plan key: "light" | "medium" | "hard" | "custom" | null
+  const [selectedPlan,  setSelectedPlan]  = useState(null);
+  // User's chosen savings for THIS month (can differ from the auto-calculated needed amount)
+  const [thisMonthSave, setThisMonthSave] = useState(null); // null = use calculated value
 
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, []),
-  );
+  // ── UI state ──
+  const [showCurrencyPicker, setShowCurrencyPicker]   = useState(false);
+  const [showEditBudget,     setShowEditBudget]       = useState(false);
+  const [showAddExpense,     setShowAddExpense]        = useState(false);
+  const [showAddSavings,     setShowAddSavings]        = useState(false);
+  const [showEditSavings,    setShowEditSavings]       = useState(false);
+  const [editSavingsVal2,    setEditSavingsVal2]       = useState("");
+  const [showSaveAdjust,     setShowSaveAdjust]        = useState(false);
+  const [showPlans,          setShowPlans]             = useState(false);
+  const [showEditDeadline,   setShowEditDeadline]      = useState(false);
+  const [editDeadlineVal,    setEditDeadlineVal]       = useState("");
+  const [editBudgetVal,      setEditBudgetVal]         = useState("");
+  const [expenseAmount,      setExpenseAmount]         = useState("");
+  const [expenseLabel,       setExpenseLabel]          = useState("");
+  const [expenseCategory,    setExpenseCategory]       = useState("Food");
+  const [addSavingsAmount,   setAddSavingsAmount]      = useState("");
+  const [adjustSaveVal,      setAdjustSaveVal]         = useState("");
+
+  // ── From habit.params (set at setup, never changed) ──
+  const savingsGoal  = parseFloat(habit?.params?.savingsGoal  || 0);
+  const [targetDate, setTargetDate] = useState(habit?.params?.targetDate || "");
+  const currencySymbol = CURRENCIES.find(c => c.code === currency)?.symbol || currency;
+  const selectedCur    = CURRENCIES.find(c => c.code === currency) || CURRENCIES[0];
+
+  useFocusEffect(useCallback(() => { loadData(); }, []));
 
   const loadData = async () => {
     try {
@@ -1324,38 +1532,127 @@ function FinanceTracker({ habit }) {
       if (!stored) return;
       const data = JSON.parse(stored);
       setExpenses(data.expenses || []);
-      setSavings(data.savings || 0);
+      setSavings(data.savings   || 0);
+      if (data.currency)       setCurrency(data.currency);
+      if (data.monthlyBudget  != null) setMonthlyBudget(data.monthlyBudget);
+      if (data.thisMonthSave  != null) setThisMonthSave(data.thisMonthSave);
+      if (data.selectedPlan   != null) setSelectedPlan(data.selectedPlan);
+      if (data.targetDate     != null) setTargetDate(data.targetDate);
     } catch (e) {}
   };
 
-  const saveData = async (newExpenses, newSavings) => {
+  const saveData = async (updates = {}) => {
     try {
-      await AsyncStorage.setItem(
-        `finance_${habit.name}`,
-        JSON.stringify({
-          expenses: newExpenses,
-          savings: newSavings ?? savings,
-        }),
-      );
+      const stored   = await AsyncStorage.getItem(`finance_${habit.name}`);
+      const existing = stored ? JSON.parse(stored) : {};
+      await AsyncStorage.setItem(`finance_${habit.name}`, JSON.stringify({ ...existing, ...updates }));
     } catch (e) {}
+  };
+
+  // ── Calculations ────────────────────────────────────────────
+  const now           = new Date();
+  const thisMonthName = now.toLocaleDateString("en", { month: "long", year: "numeric" });
+  const daysInMonth   = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const remainingDays = Math.max(daysInMonth - now.getDate() + 1, 1);
+
+  const monthExpenses = expenses.filter(e => {
+    const d = new Date(e.date);
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  });
+  const totalSpent = monthExpenses.reduce((sum, e) => sum + e.amount, 0);
+
+  // Average monthly expenses from all history
+  const allMonths = [...new Set(expenses.map(e => {
+    const d = new Date(e.date); return `${d.getFullYear()}-${d.getMonth()}`;
+  }))];
+  const avgMonthlyExpenses = allMonths.length > 0
+    ? expenses.reduce((s, e) => s + e.amount, 0) / allMonths.length
+    : totalSpent;
+
+  // Generate savings plans
+  const plans = (savingsGoal > 0 && monthlyBudget > 0)
+    ? generatePlans(monthlyBudget, savingsGoal, savings, avgMonthlyExpenses, targetDate)
+    : [];
+
+  // Months left until deadline → needed per month
+  const monthsLeft       = monthsUntil(targetDate);
+  const neededPerMonth   = savingsGoal > 0 && monthsLeft
+    ? Math.ceil(Math.max(savingsGoal - savings, 0) / monthsLeft)
+    : 0;
+
+  // Commit = selected plan's amount, or custom thisMonthSave, or neededPerMonth
+  const activePlan       = plans.find(p => p.key === selectedPlan);
+  const commitThisMonth  = activePlan
+    ? activePlan.save
+    : (thisMonthSave !== null ? thisMonthSave : neededPerMonth);
+
+  // ── The core correct formula ──
+  // 1. How much of this month's budget can be spent (not saved)
+  const spendableBudget  = Math.max(monthlyBudget - commitThisMonth, 0);
+  // 2. How much of that spendable budget is still left
+  const budgetRemaining  = spendableBudget - totalSpent;
+  // 3. Daily allowance = remaining spendable / remaining days
+  const dailyAllowance   = budgetRemaining > 0 ? budgetRemaining / remainingDays : 0;
+  const overBudget       = budgetRemaining < 0;
+
+  const spendProgress  = spendableBudget > 0 ? Math.min(totalSpent / spendableBudget, 1) : 0;
+  const savingsProgress = savingsGoal > 0 ? Math.min(savings / savingsGoal, 1) : 0;
+
+  // Group expenses by date
+  const groupedExpenses = monthExpenses.reduce((acc, e) => {
+    const dk = new Date(e.date).toLocaleDateString("en", { day: "numeric", month: "short" });
+    if (!acc[dk]) acc[dk] = [];
+    acc[dk].push(e);
+    return acc;
+  }, {});
+
+  // ── Handlers ──
+  const handleCurrencySelect = async (code) => {
+    setCurrency(code); setShowCurrencyPicker(false);
+    await saveData({ currency: code });
+  };
+
+  const saveBudgetEdit = async () => {
+    const nb = parseFloat(editBudgetVal);
+    if (!isNaN(nb) && nb > 0) {
+      setMonthlyBudget(nb);
+      await saveData({ monthlyBudget: nb });
+    }
+    setShowEditBudget(false); setEditBudgetVal("");
+  };
+
+  const selectPlan = async (key) => {
+    const plan = plans.find(p => p.key === key);
+    if (!plan) return;
+    setSelectedPlan(key);
+    setThisMonthSave(null);
+    await saveData({ selectedPlan: key, thisMonthSave: null });
+  };
+
+  const applyAdjustSave = async () => {
+    const val = parseFloat(adjustSaveVal);
+    if (!isNaN(val) && val >= 0) {
+      setThisMonthSave(val);
+      setSelectedPlan("custom");
+      await saveData({ thisMonthSave: val, selectedPlan: "custom" });
+    }
+    setShowSaveAdjust(false); setAdjustSaveVal("");
+  };
+
+  const resetAdjustSave = async () => {
+    setThisMonthSave(null);
+    await saveData({ thisMonthSave: null });
+    setShowSaveAdjust(false);
   };
 
   const addExpense = async () => {
     const amount = parseFloat(expenseAmount);
     if (!amount || !expenseLabel.trim()) return;
-    const expense = {
-      id: Date.now().toString(),
-      amount,
-      label: expenseLabel.trim(),
-      category: expenseCategory,
-      date: TODAY,
-    };
+    const expense = { id: Date.now().toString(), amount, label: expenseLabel.trim(), category: expenseCategory, date: TODAY };
     const newExpenses = [expense, ...expenses];
     setExpenses(newExpenses);
-    await saveData(newExpenses, savings);
-    setExpenseAmount("");
-    setExpenseLabel("");
-    setShowAddExpense(false);
+    await saveData({ expenses: newExpenses });
+    setExpenseAmount(""); setExpenseLabel(""); setShowAddExpense(false);
   };
 
   const addSavings = async () => {
@@ -1363,270 +1660,576 @@ function FinanceTracker({ habit }) {
     if (!amount) return;
     const newSavings = savings + amount;
     setSavings(newSavings);
-    await saveData(expenses, newSavings);
-    setAddSavingsAmount("");
-    setShowAddSavings(false);
+    await saveData({ savings: newSavings });
+    setAddSavingsAmount(""); setShowAddSavings(false);
+  };
+
+  const setExactSavings = async () => {
+    const val = parseFloat(editSavingsVal2);
+    if (isNaN(val) || val < 0) return;
+    setSavings(val);
+    await saveData({ savings: val });
+    setEditSavingsVal2(""); setShowEditSavings(false);
   };
 
   const deleteExpense = async (id) => {
-    const newExpenses = expenses.filter((e) => e.id !== id);
+    const newExpenses = expenses.filter(e => e.id !== id);
     setExpenses(newExpenses);
-    await saveData(newExpenses, savings);
-  };
-
-  // This month expenses
-  const thisMonth = new Date().toLocaleDateString("en", {
-    month: "long",
-    year: "numeric",
-  });
-  const monthExpenses = expenses.filter((e) => {
-    const d = new Date(e.date);
-    const now = new Date();
-    return (
-      d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
-    );
-  });
-  const totalSpent = monthExpenses.reduce((sum, e) => sum + e.amount, 0);
-  const remaining = monthlyBudget - totalSpent;
-  const budgetProgress =
-    monthlyBudget > 0 ? Math.min(totalSpent / monthlyBudget, 1) : 0;
-  const savingsProgress =
-    savingsGoal > 0 ? Math.min(savings / savingsGoal, 1) : 0;
-
-  // Months to goal
-  const avgMonthlyExpenses = monthExpenses.length > 0 ? totalSpent : 0;
-  const monthlyCanSave =
-    monthlyBudget > 0 ? Math.max(monthlyBudget - avgMonthlyExpenses, 0) : 0;
-  const monthsToGoal =
-    savingsGoal > 0 && monthlyCanSave > 0
-      ? Math.ceil((savingsGoal - savings) / monthlyCanSave)
-      : null;
-
-  const CATEGORIES = [
-    "Food",
-    "Transport",
-    "Entertainment",
-    "Shopping",
-    "Bills",
-    "Health",
-    "Other",
-  ];
-  const CAT_COLORS = {
-    Food: "#F59E0B",
-    Transport: "#3B82F6",
-    Entertainment: "#8B5CF6",
-    Shopping: "#EC4899",
-    Bills: "#EF4444",
-    Health: "#10B981",
-    Other: "#6B7280",
+    await saveData({ expenses: newExpenses });
   };
 
   return (
     <View style={styles.trackerCard}>
-      <Text style={styles.trackerTitle}>{t("finance_tracker")}</Text>
 
-      {/* Budget overview */}
-      {monthlyBudget > 0 && (
-        <View style={styles.financeOverview}>
-          <View style={styles.financeStatRow}>
-            <View style={styles.financeStat}>
-              <Text style={styles.financeStatValue}>
-                {totalSpent.toFixed(0)} RON
-              </Text>
-              <Text style={styles.financeStatLabel}>{t("spent_month")}</Text>
-            </View>
-            <View style={styles.financeStat}>
-              <Text
-                style={[
-                  styles.financeStatValue,
-                  { color: remaining >= 0 ? "#10B981" : "#EF4444" },
-                ]}
-              >
-                {Math.abs(remaining).toFixed(0)} RON
-              </Text>
-              <Text style={styles.financeStatLabel}>
-                {remaining >= 0 ? t("remaining") : t("over_budget")}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.financeBarBg}>
-            <View
-              style={[
-                styles.financeBarFill,
-                {
-                  width: `${budgetProgress * 100}%`,
-                  backgroundColor:
-                    budgetProgress > 0.9
-                      ? "#EF4444"
-                      : budgetProgress > 0.7
-                        ? "#F59E0B"
-                        : "#10B981",
-                },
-              ]}
+      {/* ── Header ── */}
+      <View style={ft.topRow}>
+        <Text style={styles.trackerTitle}>💰 Finance Tracker</Text>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <TouchableOpacity style={ft.iconBtn} onPress={() => {
+            setEditBudgetVal(String(monthlyBudget || ""));
+            setShowEditBudget(v => !v);
+            setShowCurrencyPicker(false);
+          }}>
+            <Ionicons name="wallet-outline" size={15} color="#7C3AED" />
+          </TouchableOpacity>
+          <TouchableOpacity style={ft.currencyBtn} onPress={() => {
+            setShowCurrencyPicker(v => !v);
+            setShowEditBudget(false);
+          }}>
+            <Text style={ft.currencyBtnText}>{selectedCur.flag} {selectedCur.code}</Text>
+            <Ionicons name="chevron-down" size={12} color="#7C3AED" />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* ── Edit budget panel ── */}
+      {showEditBudget && (
+        <View style={ft.editPanel}>
+          <Text style={ft.editPanelTitle}>
+            Budget for {now.toLocaleDateString("en", { month: "long", year: "numeric" })}
+          </Text>
+          <Text style={ft.editLabel}>Monthly income / budget</Text>
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+            <TextInput
+              style={[ft.editInput, { flex: 1 }]}
+              keyboardType="numeric"
+              placeholder={String(monthlyBudget || "e.g. 3000")}
+              placeholderTextColor="#bbb"
+              value={editBudgetVal}
+              onChangeText={setEditBudgetVal}
             />
+            <TouchableOpacity style={[ft.editSaveBtn, { paddingHorizontal: 20 }]} onPress={saveBudgetEdit}>
+              <Text style={ft.editSaveBtnText}>Save</Text>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.financeBarLabel}>
-            {Math.round(budgetProgress * 100)}% {t("budget_of").replace("{{n}}", monthlyBudget)}
+          <Text style={[ft.editLabel, { color: "#9CA3AF" }]}>
+            Update every month when your income changes.
           </Text>
         </View>
       )}
 
-      {/* Savings goal */}
+      {/* ── Currency picker ── */}
+      {showCurrencyPicker && (
+        <View style={ft.currencyDropdown}>
+          {CURRENCIES.map(c => (
+            <TouchableOpacity
+              key={c.code}
+              style={[ft.currencyOption, c.code === currency && ft.currencyOptionActive]}
+              onPress={() => handleCurrencySelect(c.code)}
+            >
+              <Text style={ft.currencyOptionText}>{c.flag}  {c.code}  ({c.symbol})</Text>
+              {c.code === currency && <Ionicons name="checkmark" size={14} color="#7C3AED" />}
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {/* ── No budget set prompt ── */}
+      {monthlyBudget === 0 && (
+        <TouchableOpacity
+          style={ft.setBudgetPrompt}
+          onPress={() => { setEditBudgetVal(""); setShowEditBudget(true); }}
+        >
+          <Ionicons name="wallet-outline" size={22} color="#7C3AED" />
+          <Text style={ft.setBudgetText}>Tap 👛 to set your income for this month</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* ── Savings goal progress ── */}
       {savingsGoal > 0 && (
-        <View style={styles.financeSavingsCard}>
-          <View style={styles.financeSavingsRow}>
-            <Text style={styles.financeSavingsTitle}>{t("savings_goal")}</Text>
-            <Text style={styles.financeSavingsAmount}>
-              {savings.toFixed(0)} / {savingsGoal} RON
-            </Text>
-          </View>
-          <View style={styles.financeBarBg}>
-            <View
-              style={[
-                styles.financeBarFill,
-                {
-                  width: `${savingsProgress * 100}%`,
-                  backgroundColor: "#6D28D9",
-                },
-              ]}
-            />
-          </View>
-          {monthsToGoal !== null && (
-            <Text style={styles.financeMonthsToGoal}>
-              {monthlyCanSave > 0
-                ? t("months_to_goal").replace("{{n}}", monthsToGoal)
-                : t("set_budget_projection")}
-            </Text>
-          )}
-          <TouchableOpacity
-            style={styles.addSavingsBtn}
-            onPress={() => setShowAddSavings(!showAddSavings)}
-          >
-            <Ionicons name="add-circle-outline" size={16} color="#6D28D9" />
-            <Text style={styles.addSavingsBtnText}>{t("add_savings")}</Text>
-          </TouchableOpacity>
-          {showAddSavings && (
-            <View style={styles.addSavingsForm}>
-              <TextInput
-                style={styles.savingsInput}
-                keyboardType="numeric"
-                placeholder={t("amount") + " (RON)"}
-                placeholderTextColor="#bbb"
-                value={addSavingsAmount}
-                onChangeText={setAddSavingsAmount}
-              />
+        <View style={ft.goalProgressCard}>
+          {/* Top row: goal title + saved amount */}
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={ft.planTitle}>🎯 {currencySymbol} {savingsGoal.toLocaleString()}</Text>
+              {/* Deadline row */}
               <TouchableOpacity
-                style={styles.savingsSaveBtn}
-                onPress={addSavings}
+                style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}
+                onPress={() => { setEditDeadlineVal(targetDate); setShowEditDeadline(v => !v); }}
               >
-                <Text style={styles.savingsSaveBtnText}>{t("save")}</Text>
+                {targetDate ? (
+                  <>
+                    <Ionicons name="calendar-outline" size={11} color="#7C3AED" />
+                    <Text style={ft.planSub}>{targetDate} · {monthsLeft} mo left</Text>
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="calendar-outline" size={11} color="#A78BFA" />
+                    <Text style={[ft.planSub, { color: "#A78BFA" }]}>Set deadline</Text>
+                  </>
+                )}
+                <Ionicons name="pencil-outline" size={10} color="#A78BFA" />
               </TouchableOpacity>
             </View>
+            {/* Savings amount — tap to edit */}
+            <TouchableOpacity
+              style={ft.savingsEditTap}
+              onPress={() => { setEditSavingsVal2(String(savings)); setShowEditSavings(v => !v); setShowAddSavings(false); }}
+            >
+              <Text style={ft.planGoalAmt}>{currencySymbol} {savings.toFixed(0)}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                <Text style={ft.planGoalOf}>saved so far</Text>
+                <Ionicons name="pencil-outline" size={10} color="#A78BFA" />
+              </View>
+            </TouchableOpacity>
+          </View>
+
+          {/* Edit deadline inline */}
+          {showEditDeadline && (
+            <View style={[ft.savingsEditBox, { marginBottom: 10 }]}>
+              <Text style={ft.editLabel}>Deadline</Text>
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                <TextInput
+                  style={[ft.editInput, { flex: 1, letterSpacing: 1 }]}
+                  placeholder="DD/MM/YYYY"
+                  placeholderTextColor="#bbb"
+                  value={editDeadlineVal}
+                  onChangeText={(text) => {
+                    const digits = text.replace(/\D/g, "").slice(0, 8);
+                    let formatted = digits;
+                    if (digits.length > 4) {
+                      formatted = digits.slice(0, 2) + "/" + digits.slice(2, 4) + "/" + digits.slice(4);
+                    } else if (digits.length > 2) {
+                      formatted = digits.slice(0, 2) + "/" + digits.slice(2);
+                    }
+                    setEditDeadlineVal(formatted);
+                  }}
+                  keyboardType="numeric"
+                  maxLength={10}
+                />
+                <TouchableOpacity
+                  style={[ft.editSaveBtn, { paddingHorizontal: 16 }]}
+                  onPress={async () => {
+                    const val = editDeadlineVal.trim();
+                    setTargetDate(val);
+                    await saveData({ targetDate: val });
+                    setShowEditDeadline(false);
+                  }}
+                >
+                  <Text style={ft.editSaveBtnText}>Save</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* Progress bar */}
+          <View style={{ marginBottom: 6 }}>
+            <View style={ft.goalBarBg}>
+              <LinearGradient
+                colors={savingsProgress >= 1 ? ["#10B981","#059669"] : ["#A78BFA","#7C3AED"]}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                style={[ft.goalBarFill, { width: `${Math.max(savingsProgress * 100, 2)}%` }]}
+              />
+            </View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 5 }}>
+              <Text style={ft.barLabel}>{Math.round(savingsProgress * 100)}% reached</Text>
+              <Text style={ft.barLabel}>{currencySymbol} {Math.max(savingsGoal - savings, 0).toLocaleString()} to go</Text>
+            </View>
+          </View>
+
+          {/* Feasibility banner */}
+          {targetDate && plans.length > 0 && (
+            plans[plans.length - 1].canReachByDeadline ? (
+              <View style={ft.feasibleOk}>
+                <Ionicons name="checkmark-circle" size={14} color="#059669" />
+                <Text style={ft.feasibleOkText}>Possible to reach by {targetDate} ✓</Text>
+              </View>
+            ) : (
+              <View style={ft.feasibleWarn}>
+                <Ionicons name="warning-outline" size={14} color="#B45309" />
+                <Text style={ft.feasibleWarnText}>
+                  Not reachable by {targetDate} — max {currencySymbol} {Math.round(plans[plans.length - 1].projectedByDeadline)} by then
+                </Text>
+              </View>
+            )
+          )}
+
+          {/* Edit exact savings */}
+          {showEditSavings && (
+            <View style={ft.savingsEditBox}>
+              <Text style={ft.editLabel}>Edit total saved amount</Text>
+              <Text style={[ft.editLabel, { color: "#9CA3AF", fontWeight: "400", marginBottom: 6 }]}>
+                Set the exact amount you have in savings right now.
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <TextInput
+                  style={[ft.editInput, { flex: 1 }]}
+                  keyboardType="numeric"
+                  placeholder={`${currencySymbol} ${savings.toFixed(0)}`}
+                  placeholderTextColor="#bbb"
+                  value={editSavingsVal2}
+                  onChangeText={setEditSavingsVal2}
+                />
+                <TouchableOpacity style={[ft.editSaveBtn, { paddingHorizontal: 16 }]} onPress={setExactSavings}>
+                  <Text style={ft.editSaveBtnText}>Set</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* Add deposit */}
+          {!showEditSavings && (
+            <>
+              <TouchableOpacity style={ft.addSavingsBtn} onPress={() => { setShowAddSavings(!showAddSavings); setShowEditSavings(false); }}>
+                <Ionicons name="add-circle-outline" size={15} color="#6D28D9" />
+                <Text style={ft.addSavingsBtnText}>Add deposit</Text>
+              </TouchableOpacity>
+              {showAddSavings && (
+                <View style={[ft.addSavingsForm, { marginTop: 8 }]}>
+                  <TextInput
+                    style={[ft.editInput, { flex: 1 }]}
+                    keyboardType="numeric"
+                    placeholder={`Amount (${currencySymbol})`}
+                    placeholderTextColor="#bbb"
+                    value={addSavingsAmount}
+                    onChangeText={setAddSavingsAmount}
+                  />
+                  <TouchableOpacity style={[ft.editSaveBtn, { paddingHorizontal: 16 }]} onPress={addSavings}>
+                    <Text style={ft.editSaveBtnText}>Add</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </>
           )}
         </View>
       )}
 
-      {/* Add expense */}
+      {/* ── Choose savings plan ── */}
+      {plans.length > 0 && (
+        <View style={{ marginBottom: 16 }}>
+          <TouchableOpacity
+            style={ft.plansToggleBtn}
+            onPress={() => setShowPlans(v => !v)}
+            activeOpacity={0.8}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={ft.plansToggleIcon}>
+                <Ionicons name="podium-outline" size={16} color="#7C3AED" />
+              </View>
+              <View>
+                <Text style={ft.plansToggleTitle}>Savings Plans</Text>
+                {selectedPlan && (
+                  <Text style={ft.plansToggleSub}>
+                    Active: {selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1)}
+                    {activePlan ? ` · ${currencySymbol} ${activePlan.save}/mo` : ""}
+                  </Text>
+                )}
+                {!selectedPlan && <Text style={ft.plansToggleSub}>Tap to choose a plan</Text>}
+              </View>
+            </View>
+            <Ionicons name={showPlans ? "chevron-up" : "chevron-down"} size={18} color="#7C3AED" />
+          </TouchableOpacity>
+
+          {showPlans && (
+          <>
+          <Text style={[ft.barLabel, { marginBottom: 10 }]}>
+            You can save up to {currencySymbol} {Math.round(plans[2]?.save / 0.8)} / month after expenses
+          </Text>
+
+          {/* Global warning if even Hard can't meet deadline */}
+          {monthsLeft && plans.length > 0 && !plans[2].canReachByDeadline && (
+            <View style={ft.deadlineWarning}>
+              <Ionicons name="warning-outline" size={18} color="#B45309" />
+              <Text style={ft.deadlineWarningText}>
+                With your current income and expenses, you can't reach {currencySymbol} {savingsGoal} by {targetDate}.{"\n"}
+                The best you can save by then is {currencySymbol} {Math.round(plans[2].projectedByDeadline)} — consider increasing income or reducing expenses.
+              </Text>
+            </View>
+          )}
+
+          {plans.map(plan => {
+            const isActive = selectedPlan === plan.key;
+            return (
+              <TouchableOpacity
+                key={plan.key}
+                style={[ft.planOptionCard, { borderColor: isActive ? plan.color : "#E5E7EB", backgroundColor: isActive ? plan.bg : "white" }]}
+                onPress={() => selectPlan(plan.key)}
+                activeOpacity={0.8}
+              >
+                {/* Left */}
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                    <Text style={ft.planOptionEmoji}>{plan.emoji}</Text>
+                    <Text style={[ft.planOptionLabel, { color: plan.color }]}>{plan.label}</Text>
+                    {isActive && (
+                      <View style={[ft.activeBadge, { backgroundColor: plan.color }]}>
+                        <Text style={ft.activeBadgeText}>Active</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={ft.planOptionSave}>
+                    Save <Text style={{ fontWeight: "800", color: plan.color }}>{currencySymbol} {plan.save}</Text> / month
+                  </Text>
+                  <Text style={ft.planOptionDaily}>
+                    Daily budget: {currencySymbol} {plan.dailyBudget.toFixed(0)}/day
+                  </Text>
+
+                  {/* Deadline projection */}
+                  {monthsLeft && (
+                    plan.canReachByDeadline ? (
+                      <View style={ft.deadlineOk}>
+                        <Ionicons name="checkmark-circle" size={12} color="#10B981" />
+                        <Text style={ft.deadlineOkText}>
+                          {plan.vsDeadline < 0
+                            ? `Goal reached ${Math.abs(plan.vsDeadline)} months early!`
+                            : plan.vsDeadline === 0
+                            ? "Reaches goal exactly on time"
+                            : `On time (${plan.vsDeadline}mo delay)`}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={ft.deadlineMiss}>
+                        <Ionicons name="alert-circle" size={12} color="#EF4444" />
+                        <Text style={ft.deadlineMissText}>
+                          By {targetDate}: {currencySymbol} {Math.round(plan.projectedByDeadline)} · {currencySymbol} {Math.round(plan.shortfall)} short
+                        </Text>
+                      </View>
+                    )
+                  )}
+                </View>
+
+                {/* Right: months to full goal */}
+                <View style={[ft.planTimeline, { backgroundColor: isActive ? `${plan.color}18` : "#F9FAFB" }]}>
+                  <Text style={[ft.planMonths, { color: plan.color }]}>{plan.monthsToGoal}</Text>
+                  <Text style={ft.planMonthsLabel}>months</Text>
+                  <Text style={ft.planReachDate}>{plan.reachDate}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+
+          {/* Custom option */}
+          <TouchableOpacity
+            style={[ft.planOptionCard, {
+              borderColor: selectedPlan === "custom" ? "#7C3AED" : "#E5E7EB",
+              backgroundColor: selectedPlan === "custom" ? "#F5F3FF" : "white",
+            }]}
+            onPress={() => { setAdjustSaveVal(String(commitThisMonth)); setShowSaveAdjust(v => !v); }}
+            activeOpacity={0.8}
+          >
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                <Text style={ft.planOptionEmoji}>✏️</Text>
+                <Text style={[ft.planOptionLabel, { color: "#7C3AED" }]}>Custom</Text>
+                {selectedPlan === "custom" && (
+                  <View style={[ft.activeBadge, { backgroundColor: "#7C3AED" }]}>
+                    <Text style={ft.activeBadgeText}>Active</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={ft.planOptionSave}>Set your own amount</Text>
+              {selectedPlan === "custom" && thisMonthSave !== null && (
+                <Text style={[ft.planOptionSave, { color: "#7C3AED", fontWeight: "700" }]}>
+                  {currencySymbol} {thisMonthSave} / month
+                </Text>
+              )}
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#C4B5FD" />
+          </TouchableOpacity>
+
+          {showSaveAdjust && (
+            <View style={[ft.editPanel, { marginTop: 8 }]}>
+              <Text style={ft.editLabel}>How much will you save this month?</Text>
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                <TextInput
+                  style={[ft.editInput, { flex: 1 }]}
+                  keyboardType="numeric"
+                  placeholder={`${currencySymbol} amount`}
+                  placeholderTextColor="#bbb"
+                  value={adjustSaveVal}
+                  onChangeText={setAdjustSaveVal}
+                />
+                <TouchableOpacity style={[ft.editSaveBtn, { paddingHorizontal: 16 }]} onPress={applyAdjustSave}>
+                  <Text style={ft.editSaveBtnText}>Set</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          </>
+          )}
+        </View>
+      )}
+
+      {/* ── Daily allowance hero ── */}
+      {monthlyBudget > 0 && (
+        <LinearGradient
+          colors={!overBudget ? ["#10B981", "#059669"] : ["#EF4444", "#DC2626"]}
+          style={ft.dailyCard}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+        >
+          <Text style={ft.dailyLabel}>
+            {!overBudget ? "You can spend today" : "Spending over budget!"}
+          </Text>
+          <Text style={ft.dailyAmount}>
+            {!overBudget
+              ? `${currencySymbol} ${dailyAllowance.toFixed(0)}`
+              : `- ${currencySymbol} ${Math.abs(budgetRemaining).toFixed(0)}`}
+          </Text>
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
+            <Text style={ft.dailyChip}>📅 {remainingDays} days left</Text>
+            <Text style={ft.dailyChip}>💸 {currencySymbol} {totalSpent.toFixed(0)} spent</Text>
+            {commitThisMonth > 0 && (
+              <Text style={ft.dailyChip}>🏦 {currencySymbol} {commitThisMonth.toFixed(0)} for savings</Text>
+            )}
+          </View>
+        </LinearGradient>
+      )}
+
+      {/* ── Spending progress bar ── */}
+      {spendableBudget > 0 && (
+        <View style={{ marginBottom: 16 }}>
+          <View style={ft.barBg}>
+            <View style={[ft.barFill, {
+              width: `${Math.min(spendProgress, 1) * 100}%`,
+              backgroundColor: spendProgress > 0.9 ? "#EF4444" : spendProgress > 0.7 ? "#F59E0B" : "#10B981",
+            }]} />
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 4 }}>
+            <Text style={ft.barLabel}>
+              {currencySymbol} {totalSpent.toFixed(0)} of {currencySymbol} {spendableBudget.toFixed(0)} spendable
+            </Text>
+            <Text style={[ft.barLabel, { color: budgetRemaining >= 0 ? "#10B981" : "#EF4444" }]}>
+              {budgetRemaining >= 0 ? `${currencySymbol} ${budgetRemaining.toFixed(0)} left` : "over!"}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/* ── Add expense button ── */}
       <TouchableOpacity
-        style={styles.addExpenseBtn}
+        style={ft.addExpenseBtn}
         onPress={() => setShowAddExpense(!showAddExpense)}
       >
-        <Ionicons
-          name={showAddExpense ? "chevron-up" : "add-circle-outline"}
-          size={18}
-          color="#EF4444"
-        />
-        <Text style={styles.addExpenseBtnText}>
-          {showAddExpense ? t("cancel_btn") : t("add_expense")}
-        </Text>
+        <Ionicons name={showAddExpense ? "close-circle-outline" : "add-circle-outline"} size={18} color="#EF4444" />
+        <Text style={ft.addExpenseBtnText}>{showAddExpense ? "Cancel" : "Add expense"}</Text>
       </TouchableOpacity>
 
+      {/* ── Add expense form ── */}
       {showAddExpense && (
-        <View style={styles.addExpenseForm}>
-          <View style={styles.expenseFormRow}>
+        <View style={ft.addExpenseForm}>
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
             <TextInput
-              style={[styles.expenseInput, { flex: 1 }]}
+              style={[ft.editInput, { flex: 1 }]}
               keyboardType="numeric"
-              placeholder={t("amount")}
+              placeholder={`${currencySymbol} amount`}
               placeholderTextColor="#bbb"
               value={expenseAmount}
               onChangeText={setExpenseAmount}
             />
             <TextInput
-              style={[styles.expenseInput, { flex: 2, marginLeft: 8 }]}
-              placeholder={t("description")}
+              style={[ft.editInput, { flex: 2 }]}
+              placeholder="Description"
               placeholderTextColor="#bbb"
               value={expenseLabel}
               onChangeText={setExpenseLabel}
             />
           </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ marginBottom: 10 }}
-          >
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
             <View style={{ flexDirection: "row", gap: 6 }}>
-              {CATEGORIES.map((cat) => (
+              {FINANCE_CATEGORIES.map(cat => (
                 <TouchableOpacity
                   key={cat}
-                  style={[
-                    styles.catChip,
-                    {
-                      borderColor: CAT_COLORS[cat],
-                      backgroundColor:
-                        expenseCategory === cat ? CAT_COLORS[cat] : "white",
-                    },
-                  ]}
+                  style={[ft.catChip, {
+                    borderColor: CAT_COLORS[cat],
+                    backgroundColor: expenseCategory === cat ? CAT_COLORS[cat] : "white",
+                  }]}
                   onPress={() => setExpenseCategory(cat)}
                 >
-                  <Text
-                    style={[
-                      styles.catChipText,
-                      {
-                        color:
-                          expenseCategory === cat ? "white" : CAT_COLORS[cat],
-                      },
-                    ]}
-                  >
+                  <Text style={{ fontSize: 12 }}>{CAT_EMOJIS[cat]}</Text>
+                  <Text style={[ft.catChipText, { color: expenseCategory === cat ? "white" : CAT_COLORS[cat] }]}>
                     {cat}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
           </ScrollView>
-          <TouchableOpacity style={styles.expenseSaveBtn} onPress={addExpense}>
-            <Text style={styles.expenseSaveBtnText}>{t("add_expense")}</Text>
+          <TouchableOpacity style={ft.expenseSaveBtn} onPress={addExpense}>
+            <Text style={ft.expenseSaveBtnText}>Add expense</Text>
           </TouchableOpacity>
         </View>
       )}
 
-      {/* Recent expenses */}
+      {/* ── Expenses grouped by date ── */}
       {monthExpenses.length > 0 && (
-        <View style={styles.expenseList}>
-          <Text style={styles.expenseListTitle}>{t("this_month")} ({thisMonth})</Text>
-          {monthExpenses.slice(0, 8).map((expense) => (
-            <View key={expense.id} style={styles.expenseRow}>
-              <View
-                style={[
-                  styles.expenseCatDot,
-                  {
-                    backgroundColor: CAT_COLORS[expense.category] || "#6B7280",
-                  },
-                ]}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.expenseLabel}>{expense.label}</Text>
-                <Text style={styles.expenseCat}>{expense.category}</Text>
+        <View style={{ marginTop: 14 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12, gap: 8 }}>
+            <Text style={ft.sectionTitle}>{thisMonthName}</Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: "#F3F4F6" }} />
+            <Text style={[ft.sectionTitle, { color: "#EF4444" }]}>
+              - {currencySymbol} {totalSpent.toFixed(0)}
+            </Text>
+          </View>
+          {Object.entries(groupedExpenses).map(([date, items]) => {
+            const dayTotal = items.reduce((s, e) => s + e.amount, 0);
+            return (
+              <View key={date} style={{ marginBottom: 6 }}>
+                {/* Date pill */}
+                <View style={ft.dateHeaderRow}>
+                  <View style={ft.datePill}>
+                    <Ionicons name="calendar-outline" size={10} color="#6B7280" />
+                    <Text style={ft.dateHeader}>{date}</Text>
+                  </View>
+                  <View style={{ flex: 1, height: 1, backgroundColor: "#F3F4F6", marginHorizontal: 8 }} />
+                  <Text style={ft.dateDayTotal}>- {currencySymbol} {dayTotal.toFixed(0)}</Text>
+                </View>
+
+                {/* Expense cards */}
+                {items.map(expense => {
+                  const catColor = CAT_COLORS[expense.category] || "#6B7280";
+                  return (
+                    <View key={expense.id} style={ft.expenseCard}>
+                      {/* Left color stripe */}
+                      <View style={[ft.expenseStripe, { backgroundColor: catColor }]} />
+                      {/* Emoji icon */}
+                      <View style={[ft.expenseCatBox, { backgroundColor: `${catColor}18` }]}>
+                        <Text style={{ fontSize: 22 }}>{CAT_EMOJIS[expense.category] || "📦"}</Text>
+                      </View>
+                      {/* Info */}
+                      <View style={{ flex: 1 }}>
+                        <Text style={ft.expenseCardLabel} numberOfLines={1}>
+                          {expense.label || expense.category}
+                        </Text>
+                        <View style={[ft.expenseCatTag, { backgroundColor: `${catColor}15` }]}>
+                          <Text style={[ft.expenseCatTagText, { color: catColor }]}>
+                            {CAT_EMOJIS[expense.category]} {expense.category}
+                          </Text>
+                        </View>
+                      </View>
+                      {/* Amount + delete */}
+                      <View style={{ alignItems: "flex-end", gap: 6 }}>
+                        <Text style={[ft.expenseCardAmt, { color: catColor }]}>
+                          - {currencySymbol} {expense.amount}
+                        </Text>
+                        <TouchableOpacity onPress={() => deleteExpense(expense.id)}>
+                          <Ionicons name="trash-outline" size={13} color="#D1D5DB" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
               </View>
-              <Text style={styles.expenseAmount}>{expense.amount} RON</Text>
-              <TouchableOpacity
-                onPress={() => deleteExpense(expense.id)}
-                style={{ marginLeft: 8 }}
-              >
-                <Ionicons name="trash-outline" size={14} color="#D1D5DB" />
-              </TouchableOpacity>
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
     </View>
@@ -1775,6 +2378,14 @@ function DurationTracker({ habit, paramDef }) {
       await completeHabit(habit.id ?? habit.name);
   };
 
+  const fmtTarget = (() => {
+    const m = parseInt(target) || 0;
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem === 0 ? `${h}h` : `${h}h ${rem}min`;
+  })();
+
   return (
     <View style={styles.trackerCard}>
       <Text style={styles.trackerTitle}>{t("today_session")}</Text>
@@ -1782,7 +2393,7 @@ function DurationTracker({ habit, paramDef }) {
         <View style={styles.durationGoalRow}>
           <Ionicons name="time-outline" size={18} color="#7C3AED" />
           <Text style={styles.durationGoalText}>
-            {t("goal_label").replace("{{n}}", target).replace("{{unit}}", unit)}
+            Goal: {fmtTarget}
           </Text>
         </View>
       )}
@@ -1808,10 +2419,72 @@ function DurationTracker({ habit, paramDef }) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
+// Gym Notes Card
+// ─────────────────────────────────────────────────────────────
+const GYM_DAY_FULL = {
+  Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday",
+  Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday",
+};
+const GYM_TODAY = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date().getDay()];
+
+function GymNotesCard({ habit, editMode }) {
+  const { updateHabit } = useHabits();
+  const scheduleDays = habit?.params?.scheduleDays;
+  if (!scheduleDays || scheduleDays.length === 0) return null;
+
+  const gymNotes = habit?.params?.gymNotes || {};
+  const [notes, setNotes] = useState({ ...gymNotes });
+
+  const save = async (day, value) => {
+    const updated = { ...notes, [day]: value };
+    setNotes(updated);
+    await updateHabit(habit.id ?? habit.name, {
+      params: { ...habit.params, gymNotes: updated },
+    });
+  };
+
+  return (
+    <View style={styles.gymCard}>
+      <Text style={styles.gymCardTitle}>🏋️ Workout Plan</Text>
+      {scheduleDays.map((day) => {
+        const isToday = day === GYM_TODAY;
+        const note = notes[day] || "";
+        return (
+          <View key={day} style={[styles.gymDayRow, isToday && styles.gymDayRowToday]}>
+            <View style={[styles.gymDayBadge, isToday && styles.gymDayBadgeToday]}>
+              <Text style={[styles.gymDayLabel, isToday && styles.gymDayLabelToday]}>
+                {GYM_DAY_FULL[day]}
+              </Text>
+              {isToday && <Text style={styles.gymTodayTag}>today</Text>}
+            </View>
+            {editMode ? (
+              <TextInput
+                style={styles.gymNoteInput}
+                value={note}
+                placeholder="e.g. Chest & triceps"
+                placeholderTextColor="#C4B5FD"
+                onChangeText={(v) => setNotes((n) => ({ ...n, [day]: v }))}
+                onBlur={() => save(day, notes[day] || "")}
+                returnKeyType="done"
+                onSubmitEditing={() => save(day, notes[day] || "")}
+              />
+            ) : (
+              <Text style={[styles.gymNoteText, !note && styles.gymNoteEmpty]}>
+                {note || "Not set"}
+              </Text>
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 // Simple Tracker
 // ─────────────────────────────────────────────────────────────
 function SimpleTracker({ habit }) {
-  const { completeHabit } = useHabits();
+  const { completeHabit, uncompleteHabit } = useHabits();
   const { t } = useLanguage();
   const [status, setStatus] = useState(null);
   const storageKey = `dailySimple_${habit.name}`;
@@ -1825,9 +2498,12 @@ function SimpleTracker({ habit }) {
   const loadData = async () => {
     try {
       const stored = await AsyncStorage.getItem(storageKey);
-      if (!stored) return;
-      const data = JSON.parse(stored);
-      if (data.date === TODAY) setStatus(data.status || null);
+      if (stored) {
+        const data = JSON.parse(stored);
+        if (data.date === TODAY) { setStatus(data.status || null); return; }
+      }
+      // Reflect completion done from home screen
+      if (habit.lastCompletedDate === TODAY) setStatus("done");
       else setStatus(null);
     } catch (e) {}
   };
@@ -1843,6 +2519,8 @@ function SimpleTracker({ habit }) {
     } catch (e) {}
     if (val === "done" && habit.lastCompletedDate !== TODAY)
       await completeHabit(habit.id ?? habit.name);
+    else if (val === null && habit.lastCompletedDate === TODAY)
+      await uncompleteHabit(habit.id ?? habit.name);
   };
 
   return (
@@ -1858,11 +2536,11 @@ function SimpleTracker({ habit }) {
           onPress={() => handleStatus("done")}
           activeOpacity={0.8}
         >
-          <Text style={styles.simpleBtnIcon}>✓</Text>
+          <Text style={[styles.simpleBtnIcon, { color: status === "done" ? "white" : "#6EE7B7" }]}>✓</Text>
           <Text
             style={[
               styles.simpleBtnText,
-              status === "done" && { color: "white" },
+              { color: status === "done" ? "white" : "#6EE7B7" },
             ]}
           >
             {t("done_btn")}
@@ -1877,11 +2555,11 @@ function SimpleTracker({ habit }) {
           onPress={() => handleStatus("failed")}
           activeOpacity={0.8}
         >
-          <Text style={styles.simpleBtnIcon}>✗</Text>
+          <Text style={[styles.simpleBtnIcon, { color: status === "failed" ? "white" : "#FCA5A5" }]}>✗</Text>
           <Text
             style={[
               styles.simpleBtnText,
-              status === "failed" && { color: "white" },
+              { color: status === "failed" ? "white" : "#FCA5A5" },
             ]}
           >
             {t("didnt_manage")}
@@ -1901,15 +2579,468 @@ function SimpleTracker({ habit }) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Calorie Burn Card — for fitness habits
+// ─────────────────────────────────────────────────────────────
+function CalorieBurnCard({ habitDef, savedParams }) {
+  const burn = habitDef?.caloriesBurn;
+  const [weightInput, setWeightInput] = useState("");
+  const [unit, setUnit] = useState("kg");
+
+  useEffect(() => {
+    AsyncStorage.getItem("userWeightKg").then((w) => {
+      if (w) {
+        const saved = parseFloat(w);
+        setWeightInput(String(Math.round(saved)));
+        setUnit("kg");
+      }
+    });
+  }, []);
+
+  if (!burn) return null;
+  const val = parseFloat(savedParams?.[burn.paramKey]);
+  if (!val || isNaN(val)) return null;
+
+  const rawWeight = parseFloat(weightInput.replace(",", "."));
+  const weightKg = !rawWeight || isNaN(rawWeight)
+    ? 70
+    : unit === "lbs" ? rawWeight * 0.453592 : rawWeight;
+  const hasWeight = !!rawWeight && !isNaN(rawWeight);
+
+  const kcal = Math.round(val * burn.kcalPerUnit * (weightKg / 70));
+
+  const saveWeight = async () => {
+    if (hasWeight) {
+      await AsyncStorage.setItem("userWeightKg", weightKg.toString());
+    }
+  };
+
+  return (
+    <View style={styles.calBurnCard}>
+      <View style={styles.calBurnHeader}>
+        <Text style={styles.calBurnEmoji}>🔥</Text>
+        <Text style={styles.calBurnTitle}>Estimated calories burned</Text>
+      </View>
+
+      {/* Weight input row */}
+      <View style={styles.calBurnWeightRow}>
+        <TextInput
+          style={styles.calBurnWeightInput}
+          placeholder="Your weight"
+          placeholderTextColor="#D97706"
+          keyboardType="numeric"
+          value={weightInput}
+          onChangeText={setWeightInput}
+          onBlur={saveWeight}
+          onSubmitEditing={saveWeight}
+        />
+        {/* kg / lbs toggle */}
+        <View style={styles.calBurnUnitRow}>
+          {["kg", "lbs"].map((u) => (
+            <TouchableOpacity
+              key={u}
+              style={[styles.calBurnUnitBtn, unit === u && styles.calBurnUnitBtnActive]}
+              onPress={() => setUnit(u)}
+            >
+              <Text style={[styles.calBurnUnitTxt, unit === u && styles.calBurnUnitTxtActive]}>
+                {u}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      <Text style={styles.calBurnKcal}>~{kcal.toLocaleString()} kcal</Text>
+      <Text style={styles.calBurnSub}>per session · {val} {burn.label}</Text>
+      <Text style={styles.calBurnNote}>
+        {hasWeight
+          ? `For ~${Math.round(weightKg)} kg · actual burn varies by speed & intensity`
+          : "Enter your weight for a possible estimate"}
+      </Text>
+    </View>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Inline Calorie Calculator (collapsible)
+// ─────────────────────────────────────────────────────────────
+const CAL_ACTIVITIES = [
+  { key: "sedentary", label: "Sedentary", description: "Little/no exercise", emoji: "🛋️", multiplier: 1.2 },
+  { key: "light",     label: "Light",     description: "1-3 days/week",      emoji: "🚶", multiplier: 1.375 },
+  { key: "moderate",  label: "Moderate",  description: "3-5 days/week",      emoji: "🏃", multiplier: 1.55 },
+  { key: "active",    label: "Active",    description: "6-7 days/week",      emoji: "💪", multiplier: 1.725 },
+];
+
+function InlineCalorieCalculator() {
+  const [open, setOpen] = useState(false);
+  const [unit, setUnit] = useState("metric");
+  const [gender, setGender] = useState("female");
+  const [weight, setWeight] = useState("");
+  const [height, setHeight] = useState("");
+  const [age, setAge] = useState("");
+  const [activity, setActivity] = useState("moderate");
+  const [maintenance, setMaintenance] = useState(null);
+  const [loss, setLoss] = useState(null);
+  const [gain, setGain] = useState(null);
+  const [bmi, setBmi] = useState(null);
+  const [cyclePhase, setCyclePhase] = useState("");
+  const [adjustment, setAdjustment] = useState(0);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [healthRaw, cycleRaw] = await AsyncStorage.multiGet(["userHealthData", "cycleData"])
+          .then((pairs) => pairs.map(([, v]) => v));
+        if (healthRaw) {
+          const d = JSON.parse(healthRaw);
+          setWeight(d.weight || "");
+          setHeight(d.height || "");
+          setAge(d.age || "");
+          setGender(d.gender || "female");
+          setUnit(d.unit || "metric");
+          setActivity(d.activity || "moderate");
+        }
+        if (cycleRaw) {
+          const c = JSON.parse(cycleRaw);
+          if (c?.date) setCyclePhase(getCyclePhase(c.date));
+        }
+      } catch (_) {}
+    })();
+  }, []);
+
+  const calculate = async () => {
+    const wRaw = Number(weight);
+    const hRaw = Number(height);
+    const a = Number(age);
+    if (!wRaw || !hRaw || !a) return;
+    const wKg = unit === "imperial" ? wRaw * 0.453592 : wRaw;
+    const hCm = unit === "imperial" ? hRaw * 2.54 : hRaw;
+    try {
+      await AsyncStorage.setItem("userHealthData", JSON.stringify({ weight, height, age, gender, unit, activity }));
+    } catch (_) {}
+    const bmr = gender === "female"
+      ? 10 * wKg + 6.25 * hCm - 5 * a - 161
+      : 10 * wKg + 6.25 * hCm - 5 * a + 5;
+    const mult = CAL_ACTIVITIES.find((l) => l.key === activity)?.multiplier ?? 1.55;
+    const base = Math.round(bmr * mult);
+    const adj = gender === "female" && cyclePhase ? getCalorieAdjustment(cyclePhase) : 0;
+    const final = base + adj;
+    setBmi(parseFloat((wKg / Math.pow(hCm / 100, 2)).toFixed(1)));
+    setAdjustment(adj);
+    setMaintenance(final);
+    setLoss(final - 400);
+    setGain(final + 300);
+    try {
+      await AsyncStorage.setItem("calorieGoal", JSON.stringify({ maintenance: final, loss: final - 400, gain: final + 300, savedAt: new Date().toISOString() }));
+    } catch (_) {}
+  };
+
+  const getBmiStatus = (v) => {
+    if (v < 18.5) return { label: "Underweight", color: "#3B82F6" };
+    if (v < 25) return { label: "Normal", color: "#10B981" };
+    if (v < 30) return { label: "Overweight", color: "#F59E0B" };
+    return { label: "Obese", color: "#EF4444" };
+  };
+
+  return (
+    <View style={cal.card}>
+      {/* Header / toggle */}
+      <TouchableOpacity style={cal.header} onPress={() => setOpen((o) => !o)} activeOpacity={0.8}>
+        <Text style={cal.headerEmoji}>🔥</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={cal.headerTitle}>Calorie Calculator</Text>
+          {!open && maintenance !== null && (
+            <Text style={cal.headerSub}>{maintenance} kcal maintenance · saved</Text>
+          )}
+          {!open && maintenance === null && (
+            <Text style={cal.headerSub}>Find your daily calorie needs</Text>
+          )}
+        </View>
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={20} color="#7C3AED" />
+      </TouchableOpacity>
+
+      {open && (
+        <View style={cal.body}>
+          {/* Unit toggle */}
+          <View style={cal.toggleRow}>
+            {["metric", "imperial"].map((u) => (
+              <TouchableOpacity
+                key={u}
+                style={[cal.toggleBtn, unit === u && cal.toggleActive]}
+                onPress={() => setUnit(u)}
+              >
+                <Text style={[cal.toggleTxt, unit === u && cal.toggleTxtActive]}>
+                  {u === "metric" ? "kg / cm" : "lbs / in"}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Gender */}
+          <View style={cal.row}>
+            {["female", "male"].map((g) => (
+              <TouchableOpacity
+                key={g}
+                style={[cal.genderBtn, gender === g && (g === "female" ? cal.genderF : cal.genderM)]}
+                onPress={() => setGender(g)}
+              >
+                <Text style={[cal.genderTxt, gender === g && (g === "female" ? cal.genderFTxt : cal.genderMTxt)]}>
+                  {g === "female" ? "♀ Female" : "♂ Male"}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Inputs */}
+          {[
+            { label: unit === "imperial" ? "Weight (lbs)" : "Weight (kg)", val: weight, set: setWeight, ph: unit === "imperial" ? "154" : "70" },
+            { label: unit === "imperial" ? "Height (in)" : "Height (cm)", val: height, set: setHeight, ph: unit === "imperial" ? "67" : "170" },
+            { label: "Age", val: age, set: setAge, ph: "25" },
+          ].map(({ label, val, set, ph }) => (
+            <View key={label}>
+              <Text style={cal.label}>{label}</Text>
+              <TextInput
+                style={cal.input}
+                keyboardType="numeric"
+                placeholder={ph}
+                placeholderTextColor="#C4B5FD"
+                value={val}
+                onChangeText={set}
+              />
+            </View>
+          ))}
+
+          {/* Activity */}
+          <Text style={cal.label}>Activity Level</Text>
+          <View style={cal.activityGrid}>
+            {CAL_ACTIVITIES.map((lv) => (
+              <TouchableOpacity
+                key={lv.key}
+                style={[cal.actBtn, activity === lv.key && cal.actBtnActive]}
+                onPress={() => setActivity(lv.key)}
+              >
+                <Text style={cal.actEmoji}>{lv.emoji}</Text>
+                <Text style={[cal.actLabel, activity === lv.key && cal.actLabelActive]}>{lv.label}</Text>
+                <Text style={cal.actDesc}>{lv.description}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Cycle badge */}
+          {gender === "female" && cyclePhase ? (
+            <View style={cal.cycleBadge}>
+              <Ionicons name="checkmark-circle" size={14} color="#10B981" />
+              <Text style={cal.cycleBadgeTxt}>Cycle Tracker connected · {cyclePhase} phase</Text>
+            </View>
+          ) : gender === "female" ? (
+            <View style={cal.cycleHint}>
+              <Text style={cal.cycleHintTxt}>🌸 Link Cycle Tracker for phase-based calorie adjustment</Text>
+            </View>
+          ) : null}
+
+          <TouchableOpacity style={cal.calcBtn} onPress={calculate} activeOpacity={0.8}>
+            <Text style={cal.calcBtnTxt}>Calculate</Text>
+          </TouchableOpacity>
+
+          {/* Results */}
+          {maintenance !== null && (
+            <View style={cal.results}>
+              {bmi && (() => {
+                const s = getBmiStatus(bmi);
+                return (
+                  <View style={[cal.resultCard, { borderLeftColor: s.color }]}>
+                    <Text style={cal.resultTitle}>BMI</Text>
+                    <Text style={[cal.resultVal, { color: s.color }]}>{bmi}</Text>
+                    <Text style={[cal.resultSub, { color: s.color }]}>{s.label}</Text>
+                  </View>
+                );
+              })()}
+
+              {gender === "female" && cyclePhase && (() => {
+                const mood = getMoodInfo(cyclePhase);
+                return (
+                  <View style={[cal.resultCard, { borderLeftColor: mood.color }]}>
+                    <Text style={cal.resultTitle}>{mood.emoji} {cyclePhase} phase</Text>
+                    <Text style={cal.resultSub}>{getPhaseAdvice(cyclePhase)}</Text>
+                    <Text style={[cal.resultVal, { color: adjustment > 0 ? "#D97706" : "#10B981", fontSize: 18 }]}>
+                      {adjustment > 0 ? `+${adjustment} kcal` : "No adjustment"}
+                    </Text>
+                  </View>
+                );
+              })()}
+
+              <View style={[cal.resultCard, { borderLeftColor: "#A855F7" }]}>
+                <Text style={cal.resultTitle}>Maintenance</Text>
+                <Text style={cal.resultVal}>{maintenance} kcal</Text>
+                <Text style={cal.resultSub}>Stay at current weight</Text>
+              </View>
+              <View style={[cal.resultCard, { borderLeftColor: "#EC4899" }]}>
+                <Text style={cal.resultTitle}>Weight Loss</Text>
+                <Text style={[cal.resultVal, { color: "#EC4899" }]}>{loss} kcal</Text>
+                <Text style={cal.resultSub}>−400 kcal deficit</Text>
+              </View>
+              <View style={[cal.resultCard, { borderLeftColor: "#F59E0B" }]}>
+                <Text style={cal.resultTitle}>Weight Gain</Text>
+                <Text style={[cal.resultVal, { color: "#D97706" }]}>{gain} kcal</Text>
+                <Text style={cal.resultSub}>+300 kcal surplus</Text>
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const cal = StyleSheet.create({
+  card: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 20,
+    marginTop: 10,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+    overflow: "hidden",
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 16,
+    gap: 12,
+  },
+  headerEmoji: { fontSize: 26 },
+  headerTitle: { fontSize: 15, fontWeight: "700", color: "#1C1028" },
+  headerSub: { fontSize: 12, color: "#9CA3AF", marginTop: 1 },
+  body: { paddingHorizontal: 16, paddingBottom: 16 },
+  toggleRow: {
+    flexDirection: "row",
+    backgroundColor: "#F3F4F6",
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 14,
+  },
+  toggleBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
+  toggleActive: { backgroundColor: "white", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 },
+  toggleTxt: { fontSize: 13, color: "#6B7280", fontWeight: "500" },
+  toggleTxtActive: { color: "#7C3AED", fontWeight: "700" },
+  row: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  genderBtn: { flex: 1, paddingVertical: 11, borderRadius: 12, alignItems: "center", backgroundColor: "#F3F4F6" },
+  genderF: { backgroundColor: "#FCE7F3" },
+  genderM: { backgroundColor: "#DBEAFE" },
+  genderTxt: { fontSize: 14, color: "#6B7280", fontWeight: "600" },
+  genderFTxt: { color: "#EC4899" },
+  genderMTxt: { color: "#2563EB" },
+  label: { fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 },
+  input: {
+    backgroundColor: "#F3F4F6",
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 14,
+    marginBottom: 12,
+    color: "#1F2937",
+  },
+  activityGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 },
+  actBtn: { width: "47%", backgroundColor: "#F3F4F6", borderRadius: 14, padding: 10 },
+  actBtnActive: { backgroundColor: "#EDE9FE", borderWidth: 1.5, borderColor: "#A855F7" },
+  actEmoji: { fontSize: 18, marginBottom: 3 },
+  actLabel: { fontSize: 13, fontWeight: "700", color: "#374151" },
+  actLabelActive: { color: "#7C3AED" },
+  actDesc: { fontSize: 11, color: "#9CA3AF", marginTop: 1 },
+  cycleBadge: {
+    flexDirection: "row", alignItems: "center", gap: 6,
+    backgroundColor: "#ECFDF5", borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12,
+  },
+  cycleBadgeTxt: { fontSize: 12, color: "#065F46", fontWeight: "600" },
+  cycleHint: {
+    backgroundColor: "#FDF2F8", borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12,
+  },
+  cycleHintTxt: { fontSize: 12, color: "#BE185D" },
+  calcBtn: {
+    backgroundColor: "#7C3AED", borderRadius: 16,
+    paddingVertical: 13, alignItems: "center", marginBottom: 4,
+  },
+  calcBtnTxt: { color: "white", fontWeight: "700", fontSize: 15 },
+  results: { gap: 10, marginTop: 14 },
+  resultCard: {
+    backgroundColor: "#FAFAFA", borderRadius: 14,
+    padding: 14, borderLeftWidth: 4,
+  },
+  resultTitle: { fontSize: 11, fontWeight: "600", color: "#9CA3AF", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 },
+  resultVal: { fontSize: 26, fontWeight: "800", color: "#7C3AED", marginBottom: 2 },
+  resultSub: { fontSize: 12, color: "#9CA3AF" },
+});
+
+// ─────────────────────────────────────────────────────────────
 // Main HabitDetails screen
 // ─────────────────────────────────────────────────────────────
 export default function HabitDetails() {
   const { habitName } = useLocalSearchParams();
-  const { habits } = useHabits();
+  const { habits, updateHabit, removeHabit } = useHabits();
   const { t } = useLanguage();
+  const [editingParam, setEditingParam] = useState(null);
+  const [editingValue, setEditingValue] = useState("");
+  const [editMode, setEditMode] = useState(false);
+  const [editingHours, setEditingHours] = useState("0");
+  const [editingMinutes, setEditingMinutes] = useState("0");
+  const [localScheduleDays, setLocalScheduleDays] = useState(null);
+
+  const handleDelete = () => {
+    Alert.alert(
+      "Delete habit",
+      `Are you sure you want to delete "${habitName}"? This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            const habit = habits.find((h) => h.name === habitName);
+            if (habit) await removeHabit(habit.id ?? habit.name);
+            router.back();
+          },
+        },
+      ],
+    );
+  };
 
   const habitDef = ALL_HABITS.find((h) => h.name === habitName);
   const savedHabit = habits.find((h) => h.name === habitName);
+
+  useEffect(() => {
+    setLocalScheduleDays(savedHabit?.params?.scheduleDays || null);
+  }, [savedHabit]);
+
+  const formatDuration = (val) => {
+    const m = parseInt(val) || 0;
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem === 0 ? `${h}h` : `${h}h ${rem}min`;
+  };
+
+  const WEEK_DAYS_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  const toggleScheduleDay = async (day) => {
+    const current = localScheduleDays || [];
+    const updated = current.includes(day)
+      ? current.filter((d) => d !== day)
+      : [...current, day].sort(
+          (a, b) => WEEK_DAYS_ORDER.indexOf(a) - WEEK_DAYS_ORDER.indexOf(b)
+        );
+    setLocalScheduleDays(updated.length ? updated : null);
+    const habit = savedHabit;
+    if (!habit) return;
+    await updateHabit(habit.id ?? habitName, {
+      params: {
+        ...habit.params,
+        scheduleDays: updated.length ? updated : undefined,
+      },
+    });
+  };
 
   const emoji = habitDef?.emoji || savedHabit?.emoji || "⭐";
   const category = habitDef?.category || "";
@@ -1947,19 +3078,7 @@ export default function HabitDetails() {
   const firstParam = paramDefs.find((p) => p.key !== "days");
   const isCountable =
     firstParam &&
-    [
-      "timesPerDay",
-      "mealsPerDay",
-      "steps",
-      "laps",
-      "pages",
-      "tasks",
-      "items",
-      "maxCups",
-      "maxSugar",
-      "maxDrinks",
-      "maxMinutes",
-    ].includes(firstParam.key);
+    ["timesPerDay", "mealsPerDay", "maxCups"].includes(firstParam.key);
   const isDuration =
     firstParam &&
     ["duration", "minutes", "hours", "distance"].includes(firstParam.key);
@@ -1974,10 +3093,41 @@ export default function HabitDetails() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="chevron-back" size={22} color="#9B72CF" />
-          <Text style={styles.backText}>{t("back")}</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRow}>
+          {editMode ? (
+            <TouchableOpacity
+              style={styles.cancelBtn}
+              onPress={() => { setEditMode(false); setEditingParam(null); }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.cancelBtnTxt}>Cancel</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+              <Ionicons name="chevron-back" size={22} color="#9B72CF" />
+              <Text style={styles.backText}>{t("back")}</Text>
+            </TouchableOpacity>
+          )}
+
+          {editMode ? (
+            <TouchableOpacity
+              style={styles.saveBtn}
+              onPress={() => { setEditMode(false); setEditingParam(null); }}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.saveBtnTxt}>Save</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.editBtn}
+              onPress={() => setEditMode(true)}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="pencil-outline" size={15} color="#7C3AED" />
+              <Text style={styles.editBtnTxt}>Edit</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         <Text style={styles.emoji}>{emoji}</Text>
         <Text style={styles.title}>{habitName}</Text>
@@ -2011,15 +3161,146 @@ export default function HabitDetails() {
               .map((p) => (
                 <View key={p.key} style={styles.paramRow}>
                   <Text style={styles.paramLabel}>{p.label}</Text>
-                  <Text style={styles.paramValue}>
-                    {savedParams[p.key]}
-                    {p.unit ? ` ${p.unit}` : ""}
-                  </Text>
+                  {editingParam === p.key ? (
+                    p.unit === "min" ? (
+                      // Hours + minutes dual input
+                      <View style={styles.durationEditRow}>
+                        <TextInput
+                          style={styles.durationPartInput}
+                          value={editingHours}
+                          onChangeText={setEditingHours}
+                          keyboardType="numeric"
+                          autoFocus
+                          returnKeyType="next"
+                          onSubmitEditing={async () => {
+                            const total = (parseInt(editingHours) || 0) * 60 + (parseInt(editingMinutes) || 0);
+                            if (total > 0) {
+                              await updateHabit(savedHabit.id ?? habitName, {
+                                params: { ...savedParams, [p.key]: String(total) },
+                              });
+                            }
+                            setEditingParam(null);
+                          }}
+                          onBlur={async () => {
+                            const total = (parseInt(editingHours) || 0) * 60 + (parseInt(editingMinutes) || 0);
+                            if (total > 0) {
+                              await updateHabit(savedHabit.id ?? habitName, {
+                                params: { ...savedParams, [p.key]: String(total) },
+                              });
+                            }
+                            setEditingParam(null);
+                          }}
+                        />
+                        <Text style={styles.durationPartLabel}>h</Text>
+                        <TextInput
+                          style={styles.durationPartInput}
+                          value={editingMinutes}
+                          onChangeText={setEditingMinutes}
+                          keyboardType="numeric"
+                          returnKeyType="done"
+                        />
+                        <Text style={styles.durationPartLabel}>min</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.paramEditRow}>
+                        <TextInput
+                          style={styles.paramInput}
+                          value={editingValue}
+                          onChangeText={setEditingValue}
+                          keyboardType={p.keyboardType || "default"}
+                          autoFocus
+                          onBlur={async () => {
+                            if (editingValue.trim()) {
+                              await updateHabit(
+                                savedHabit.id ?? habitName,
+                                { params: { ...savedParams, [p.key]: editingValue.trim() } }
+                              );
+                            }
+                            setEditingParam(null);
+                          }}
+                          returnKeyType="done"
+                          onSubmitEditing={async () => {
+                            if (editingValue.trim()) {
+                              await updateHabit(
+                                savedHabit.id ?? habitName,
+                                { params: { ...savedParams, [p.key]: editingValue.trim() } }
+                              );
+                            }
+                            setEditingParam(null);
+                          }}
+                        />
+                        {p.unit ? <Text style={styles.paramUnit}>{p.unit}</Text> : null}
+                      </View>
+                    )
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (!editMode) return;
+                        setEditingParam(p.key);
+                        if (p.unit === "min") {
+                          const total = parseInt(savedParams[p.key]) || 0;
+                          setEditingHours(String(Math.floor(total / 60)));
+                          setEditingMinutes(String(total % 60));
+                        } else {
+                          setEditingValue(savedParams[p.key] || "");
+                        }
+                      }}
+                      activeOpacity={editMode ? 0.7 : 1}
+                    >
+                      <Text style={styles.paramValue}>
+                        {p.unit === "min"
+                          ? formatDuration(savedParams[p.key])
+                          : `${savedParams[p.key]}${p.unit ? ` ${p.unit}` : ""}`}
+                        {editMode ? " ✎" : ""}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               ))}
+
+            {/* Schedule days row */}
+            {savedHabit && (localScheduleDays?.length > 0 || editMode) && (
+              <View style={styles.paramRow}>
+                <Text style={styles.paramLabel}>Schedule</Text>
+                {editMode ? (
+                  <View style={styles.scheduleDaysWrap}>
+                    {WEEK_DAYS_ORDER.map((day) => {
+                      const active = (localScheduleDays || []).includes(day);
+                      return (
+                        <TouchableOpacity
+                          key={day}
+                          style={[styles.schedChip, active && styles.schedChipActive]}
+                          onPress={() => toggleScheduleDay(day)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.schedChipTxt, active && styles.schedChipTxtActive]}>
+                            {day}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View style={styles.scheduleDaysWrap}>
+                    {(localScheduleDays || []).map((day) => (
+                      <View key={day} style={styles.schedChipActive}>
+                        <Text style={styles.schedChipTxtActive}>{day}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         )}
 
+        {savedHabit && habitName?.toLowerCase().includes("gym") && (
+          <GymNotesCard habit={savedHabit} editMode={editMode} />
+        )}
+
+        {savedHabit && habitDef?.caloriesBurn && (
+          <CalorieBurnCard habitDef={habitDef} savedParams={savedParams} />
+        )}
         {savedHabit && isWater && <WaterTracker habit={savedHabit} />}
         {savedHabit && isSmoking && <SmokingTracker habit={savedHabit} />}
         {savedHabit && isFasting && <FastingTracker habit={savedHabit} />}
@@ -2036,6 +3317,19 @@ export default function HabitDetails() {
         {savedHabit && !isSpecial && isSimple && (
           <SimpleTracker habit={savedHabit} />
         )}
+
+        {savedHabit && habitDef?.toolLink === "/tools/calorieCalculator" && (
+          <InlineCalorieCalculator />
+        )}
+
+        <TouchableOpacity
+          style={styles.deleteHabitBtn}
+          onPress={handleDelete}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="trash-outline" size={18} color="#EF4444" />
+          <Text style={styles.deleteHabitTxt}>Delete Habit</Text>
+        </TouchableOpacity>
 
         <View style={{ height: 40 }} />
       </ScrollView>
@@ -2054,10 +3348,99 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingBottom: 20,
   },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    width: "100%",
+    marginBottom: 8,
+  },
+  cancelBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  cancelBtnTxt: {
+    fontSize: 16,
+    color: "#9CA3AF",
+    fontWeight: "500",
+  },
+  saveBtn: {
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  saveBtnTxt: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "white",
+  },
+  editBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#EDE9FE",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  editBtnTxt: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#7C3AED",
+  },
+  calorieToolBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 18,
+    padding: 16,
+    marginTop: 8,
+    gap: 12,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+  calorieToolEmoji: {
+    fontSize: 28,
+  },
+  calorieToolTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1C1028",
+    marginBottom: 2,
+  },
+  calorieToolSub: {
+    fontSize: 12,
+    color: "#9CA3AF",
+    fontWeight: "500",
+  },
+  deleteHabitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    width: "100%",
+    paddingVertical: 16,
+    marginTop: 8,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "#FECACA",
+    backgroundColor: "#FFF5F5",
+  },
+  deleteHabitTxt: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#EF4444",
+  },
   backBtn: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
     marginBottom: 20,
   },
   backText: {
@@ -2113,8 +3496,173 @@ const styles = StyleSheet.create({
     borderTopColor: "#F3F4F6",
     marginTop: 4,
   },
-  paramLabel: { fontSize: 13, color: "#6B7280" },
-  paramValue: { fontSize: 13, fontWeight: "600", color: "#374151" },
+  paramLabel: { fontSize: 13, color: "#6B7280", flex: 1 },
+  paramValue: { fontSize: 13, fontWeight: "600", color: "#7C3AED" },
+  paramEditRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  paramInput: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#374151",
+    borderBottomWidth: 1.5,
+    borderBottomColor: "#7C3AED",
+    minWidth: 60,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+  },
+  paramUnit: { fontSize: 13, color: "#9CA3AF" },
+  durationEditRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  durationPartInput: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#374151",
+    borderBottomWidth: 1.5,
+    borderBottomColor: "#7C3AED",
+    minWidth: 40,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+    textAlign: "center",
+  },
+  durationPartLabel: { fontSize: 13, color: "#9CA3AF", fontWeight: "600" },
+  scheduleDaysWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  schedChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1.5,
+    borderColor: "#E5E7EB",
+  },
+  schedChipActive: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: "#EDE9FE",
+    borderWidth: 1.5,
+    borderColor: "#7C3AED",
+  },
+  schedChipTxt: { fontSize: 12, fontWeight: "700", color: "#9CA3AF" },
+  schedChipTxtActive: { fontSize: 12, fontWeight: "700", color: "#7C3AED" },
+
+  gymCard: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 14,
+    shadowColor: "#A78BFA",
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  gymCardTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1C1028",
+    marginBottom: 14,
+  },
+  gymDayRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+    gap: 12,
+  },
+  gymDayRowToday: {
+    backgroundColor: "#FAF5FF",
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    marginHorizontal: -8,
+    borderBottomWidth: 0,
+    marginBottom: 1,
+  },
+  gymDayBadge: {
+    width: 90,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  gymDayBadgeToday: {},
+  gymDayLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#6B7280",
+  },
+  gymDayLabelToday: {
+    color: "#7C3AED",
+    fontWeight: "700",
+  },
+  gymTodayTag: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#A855F7",
+    backgroundColor: "#EDE9FE",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  gymNoteText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#1C1028",
+  },
+  gymNoteEmpty: {
+    color: "#D1D5DB",
+    fontStyle: "italic",
+    fontWeight: "400",
+  },
+  gymNoteInput: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#7C3AED",
+    backgroundColor: "#EDE9FE",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+
+  calBurnCard: {
+    width: "100%",
+    backgroundColor: "#FFF7ED",
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#FED7AA",
+  },
+  calBurnHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
+  calBurnEmoji: { fontSize: 22 },
+  calBurnTitle: { fontSize: 14, fontWeight: "700", color: "#92400E" },
+  calBurnWeightRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 14 },
+  calBurnWeightInput: {
+    flex: 1,
+    backgroundColor: "#FEF3C7",
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 15,
+    color: "#92400E",
+    fontWeight: "600",
+  },
+  calBurnUnitRow: { flexDirection: "row", gap: 4 },
+  calBurnUnitBtn: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, backgroundColor: "#FEF3C7", borderWidth: 1, borderColor: "#FCD34D" },
+  calBurnUnitBtnActive: { backgroundColor: "#EA580C", borderColor: "#EA580C" },
+  calBurnUnitTxt: { fontSize: 13, fontWeight: "700", color: "#B45309" },
+  calBurnUnitTxtActive: { color: "white" },
+  calBurnKcal: { fontSize: 36, fontWeight: "800", color: "#EA580C", marginBottom: 2 },
+  calBurnSub: { fontSize: 13, color: "#B45309", marginBottom: 6 },
+  calBurnNote: { fontSize: 11, color: "#D97706", fontStyle: "italic" },
 
   trackerCard: {
     width: "100%",
@@ -2183,6 +3731,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   quickBtnText: { fontSize: 13, fontWeight: "700", color: "#2563EB" },
+  mythBanner: {
+    backgroundColor: "#EFF6FF",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: "#3B82F6",
+  },
+  mythText: {
+    fontSize: 13,
+    color: "#1D4ED8",
+    lineHeight: 19,
+    fontWeight: "500",
+  },
+  divider: {
+    height: 1,
+    backgroundColor: "#E5E7EB",
+    marginVertical: 16,
+  },
   calcToggle: {
     flexDirection: "row",
     alignItems: "center",
@@ -2530,105 +4097,6 @@ const styles = StyleSheet.create({
   },
   addLangSaveText: { color: "white", fontWeight: "700", fontSize: 14 },
 
-  // Sleep
-  sleepGoalRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#F5F3FF",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignSelf: "flex-start",
-    marginBottom: 16,
-  },
-  sleepGoalText: { fontSize: 13, color: "#6D28D9", fontWeight: "600" },
-  sleepTimeRow: { flexDirection: "row", gap: 12, marginBottom: 14 },
-  sleepTimeBox: {
-    flex: 1,
-    backgroundColor: "#F9FAFB",
-    borderRadius: 14,
-    padding: 12,
-  },
-  sleepTimeLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#6B7280",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  sleepTimePicker: { alignItems: "center", marginBottom: 8 },
-  sleepArrow: { paddingVertical: 4 },
-  sleepArrowText: { fontSize: 16, color: "#A78BFA" },
-  sleepTimeValue: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#1F2937",
-    marginVertical: 4,
-  },
-  sleepMinRow: { flexDirection: "row", gap: 4 },
-  sleepMinChip: {
-    flex: 1,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: "white",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
-  sleepMinChipActive: { backgroundColor: "#6D28D9", borderColor: "#6D28D9" },
-  sleepMinText: { fontSize: 10, color: "#6B7280", fontWeight: "600" },
-  sleepMinTextActive: { color: "white" },
-  sleepHoursPreview: {
-    backgroundColor: "#EDE9FE",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  sleepHoursText: { fontSize: 14, color: "#6D28D9" },
-  sleepHoursBold: { fontWeight: "800", fontSize: 18 },
-  sleepQualityLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#374151",
-    marginBottom: 10,
-  },
-  sleepQualityRow: { flexDirection: "row", gap: 6, marginBottom: 16 },
-  sleepQualityBtn: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: "#F9FAFB",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
-  sleepQualityBtnActive: { backgroundColor: "#6D28D9", borderColor: "#6D28D9" },
-  sleepQualityEmoji: { fontSize: 18, marginBottom: 3 },
-  sleepQualityText: { fontSize: 9, color: "#9CA3AF", fontWeight: "500" },
-  sleepQualityTextActive: { color: "white" },
-  sleepSaveBtn: {
-    backgroundColor: "#6D28D9",
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  sleepSaveBtnText: { color: "white", fontWeight: "700", fontSize: 15 },
-  sleepChart: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-end",
-    paddingTop: 8,
-  },
-  sleepChartCol: { alignItems: "center", flex: 1 },
-  sleepChartTrack: { height: 50, justifyContent: "flex-end", width: "60%" },
-  sleepChartBar: { width: "100%", borderRadius: 4 },
-  sleepChartHours: { fontSize: 9, color: "#6B7280", marginBottom: 2 },
-  sleepChartDay: { fontSize: 10, color: "#9CA3AF", marginTop: 4 },
-
   // Finance
   financeOverview: {
     backgroundColor: "#F9FAFB",
@@ -2877,10 +4345,10 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     gap: 6,
   },
-  simpleBtnDone: { borderColor: "#10B981", backgroundColor: "#F0FDF4" },
-  simpleBtnDoneActive: { backgroundColor: "#10B981", borderColor: "#10B981" },
-  simpleBtnFail: { borderColor: "#EF4444", backgroundColor: "#FEF2F2" },
-  simpleBtnFailActive: { backgroundColor: "#EF4444", borderColor: "#EF4444" },
+  simpleBtnDone: { borderColor: "#A7F3D0", backgroundColor: "#F0FDF9" },
+  simpleBtnDoneActive: { backgroundColor: "#34D399", borderColor: "#34D399" },
+  simpleBtnFail: { borderColor: "#FECACA", backgroundColor: "#FFF8F8" },
+  simpleBtnFailActive: { backgroundColor: "#F87171", borderColor: "#F87171" },
   simpleBtnIcon: { fontSize: 24, color: "white" },
   simpleBtnText: { fontSize: 15, fontWeight: "700", color: "#374151" },
   simpleMsg: {
@@ -2889,4 +4357,527 @@ const styles = StyleSheet.create({
     color: "#10B981",
     fontWeight: "500",
   },
+});
+
+const ft = StyleSheet.create({
+  // ── Header row ──
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  currencyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#F5F3FF",
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+  },
+  currencyBtnText: { fontSize: 13, fontWeight: "700", color: "#7C3AED" },
+
+  // ── Budget edit panel ──
+  editPanel: {
+    backgroundColor: "#F5F3FF",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+  },
+  editPanelTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#5B21B6",
+    marginBottom: 10,
+  },
+  editRow: { flexDirection: "row", gap: 10, marginBottom: 10 },
+  editLabel: { fontSize: 11, color: "#7C3AED", fontWeight: "600", marginBottom: 5 },
+  editInput: {
+    backgroundColor: "white",
+    borderRadius: 10,
+    padding: 10,
+    fontSize: 14,
+    color: "#333",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  editSaveBtn: {
+    backgroundColor: "#7C3AED",
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  editSaveBtnText: { color: "white", fontWeight: "700", fontSize: 14 },
+
+  // ── Currency dropdown ──
+  currencyDropdown: {
+    backgroundColor: "white",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+    marginBottom: 14,
+    overflow: "hidden",
+    elevation: 4,
+  },
+  currencyOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F5F3FF",
+  },
+  currencyOptionActive: { backgroundColor: "#F5F3FF" },
+  currencyOptionText: { fontSize: 14, color: "#374151", fontWeight: "500" },
+
+  // ── Daily hero card ──
+  dailyCard: {
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 14,
+    alignItems: "center",
+  },
+  dailyLabel: {
+    fontSize: 13,
+    color: "rgba(255,255,255,0.85)",
+    fontWeight: "600",
+    marginBottom: 2,
+    letterSpacing: 0.3,
+  },
+  dailyAmount: {
+    fontSize: 44,
+    fontWeight: "800",
+    color: "white",
+    marginBottom: 6,
+  },
+  dailyChip: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.9)",
+    fontWeight: "600",
+    backgroundColor: "rgba(255,255,255,0.2)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 20,
+  },
+
+  // ── Set budget prompt ──
+  setBudgetPrompt: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F5F3FF",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    borderStyle: "dashed",
+  },
+  setBudgetText: { fontSize: 14, color: "#7C3AED", fontWeight: "600", flex: 1 },
+
+  // ── Stats row ──
+  statsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
+  statBox: {
+    flex: 1,
+    backgroundColor: "#F9FAFB",
+    borderRadius: 12,
+    padding: 10,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#F3F4F6",
+  },
+  statVal: { fontSize: 16, fontWeight: "800", color: "#1F2937" },
+  statLbl: { fontSize: 10, color: "#9CA3AF", marginTop: 2, fontWeight: "600" },
+
+  // ── Progress bar ──
+  barBg: {
+    height: 7,
+    backgroundColor: "#F3F4F6",
+    borderRadius: 99,
+    overflow: "hidden",
+    marginBottom: 5,
+  },
+  barFill: { height: "100%", borderRadius: 99 },
+  barLabel: { fontSize: 11, color: "#9CA3AF" },
+
+  // ── Goal progress card ──
+  goalProgressCard: {
+    backgroundColor: "#F5F3FF",
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+  goalBarBg: {
+    height: 12,
+    backgroundColor: "#EDE9FE",
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  goalBarFill: {
+    height: "100%",
+    borderRadius: 99,
+  },
+  feasibleOk: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#D1FAE5",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 10,
+  },
+  feasibleOkText: { fontSize: 12, color: "#065F46", fontWeight: "700", flex: 1 },
+  feasibleWarn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FEF3C7",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 10,
+  },
+  feasibleWarnText: { fontSize: 12, color: "#92400E", fontWeight: "600", flex: 1 },
+
+  // ── Plans toggle button ──
+  plansToggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "white",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  plansToggleIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "#EDE9FE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  plansToggleTitle: { fontSize: 14, fontWeight: "800", color: "#5B21B6" },
+  plansToggleSub:   { fontSize: 11, color: "#7C3AED", marginTop: 1 },
+
+  // ── Plan option cards ──
+  planOptionCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 16,
+    borderWidth: 2,
+    padding: 14,
+    marginBottom: 8,
+  },
+  planOptionEmoji: { fontSize: 20 },
+  planOptionLabel: {
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  planOptionSave: {
+    fontSize: 13,
+    color: "#4B5563",
+    marginBottom: 2,
+  },
+  planOptionDaily: {
+    fontSize: 11,
+    color: "#9CA3AF",
+    fontWeight: "600",
+  },
+  planTimeline: {
+    alignItems: "center",
+    borderRadius: 12,
+    padding: 10,
+    minWidth: 72,
+  },
+  planMonths: {
+    fontSize: 26,
+    fontWeight: "900",
+    lineHeight: 28,
+  },
+  planMonthsLabel: {
+    fontSize: 10,
+    color: "#9CA3AF",
+    fontWeight: "700",
+    marginBottom: 2,
+  },
+  planVs: {
+    fontSize: 10,
+    fontWeight: "700",
+    marginBottom: 2,
+  },
+  planReachDate: {
+    fontSize: 9,
+    color: "#9CA3AF",
+    textAlign: "center",
+  },
+  activeBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  activeBadgeText: { fontSize: 10, color: "white", fontWeight: "700" },
+
+  // Deadline feedback
+  deadlineWarning: {
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "flex-start",
+    backgroundColor: "#FEF3C7",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  deadlineWarningText: { flex: 1, fontSize: 12, color: "#92400E", lineHeight: 18 },
+  deadlineOk: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 5,
+  },
+  deadlineOkText: { fontSize: 11, color: "#10B981", fontWeight: "600" },
+  deadlineMiss: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 5,
+  },
+  deadlineMissText: { fontSize: 11, color: "#EF4444", fontWeight: "600" },
+
+  // ── Savings plan card (legacy, keep for planTitle etc.) ──
+  planCard: {
+    backgroundColor: "#F5F3FF",
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+  planTitle: { fontSize: 15, fontWeight: "800", color: "#5B21B6", marginBottom: 2 },
+  planSub:   { fontSize: 11, color: "#7C3AED", marginBottom: 2 },
+  planNeeded:{ fontSize: 13, fontWeight: "700", color: "#7C3AED" },
+  planGoalAmt:{ fontSize: 20, fontWeight: "800", color: "#6D28D9" },
+  planGoalOf: { fontSize: 11, color: "#A78BFA" },
+  commitRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 12,
+    backgroundColor: "white",
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+  },
+  commitLabel: { fontSize: 11, color: "#7C3AED", fontWeight: "600" },
+  commitAmt:   { fontSize: 16, fontWeight: "800", color: "#5B21B6" },
+  adjustBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#EDE9FE",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  adjustBtnText: { fontSize: 12, color: "#7C3AED", fontWeight: "700" },
+  savingsEditTap: {
+    alignItems: "flex-end",
+    padding: 4,
+  },
+  savingsEditBox: {
+    backgroundColor: "white",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+  },
+  addSavingsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    backgroundColor: "white",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#C4B5FD",
+  },
+  addSavingsBtnText: { fontSize: 12, color: "#6D28D9", fontWeight: "600" },
+  addSavingsForm: { flexDirection: "row", gap: 8 },
+
+  // ── Savings goal card ──
+  savingsCard: {
+    backgroundColor: "#F5F3FF",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+  savingsTitle: { fontSize: 14, fontWeight: "700", color: "#5B21B6" },
+  savingsEta: { fontSize: 11, color: "#7C3AED", marginTop: 2 },
+  savingsAmt: { fontSize: 13, fontWeight: "700", color: "#6D28D9" },
+  addSavingsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    marginTop: 10,
+    backgroundColor: "white",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#C4B5FD",
+  },
+  addSavingsBtnText: { fontSize: 12, color: "#6D28D9", fontWeight: "600" },
+  addSavingsForm: { flexDirection: "row", gap: 8, marginTop: 10 },
+
+  // ── Add expense button ──
+  addExpenseBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    alignSelf: "flex-start",
+    backgroundColor: "#FEF2F2",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  addExpenseBtnText: { fontSize: 13, color: "#EF4444", fontWeight: "600" },
+
+  // ── Add expense form ──
+  addExpenseForm: {
+    backgroundColor: "#F9FAFB",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+  },
+  catChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1.5,
+  },
+  catChipText: { fontSize: 12, fontWeight: "600" },
+  expenseSaveBtn: {
+    backgroundColor: "#EF4444",
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: "center",
+  },
+  expenseSaveBtnText: { color: "white", fontWeight: "700", fontSize: 14 },
+
+  // ── Expense cards ──
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#6B7280",
+    marginBottom: 8,
+  },
+  dateHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 8,
+    marginTop: 8,
+  },
+  datePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F9FAFB",
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#F3F4F6",
+  },
+  dateHeader: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#6B7280",
+    letterSpacing: 0.3,
+  },
+  dateDayTotal: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#EF4444",
+  },
+  expenseCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "white",
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingRight: 14,
+    paddingLeft: 0,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+    overflow: "hidden",
+  },
+  expenseStripe: {
+    width: 4,
+    alignSelf: "stretch",
+    borderRadius: 2,
+    marginRight: 10,
+  },
+  expenseCatBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  expenseCardLabel: { fontSize: 14, fontWeight: "700", color: "#1F2937", marginBottom: 4 },
+  expenseCatTag: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  expenseCatTagText: { fontSize: 10, fontWeight: "700" },
+  expenseCardAmt: { fontSize: 15, fontWeight: "800" },
 });

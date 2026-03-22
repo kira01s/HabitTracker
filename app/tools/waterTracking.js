@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 import { useHabits } from "../../context/HabitContext";
+import { useLanguage } from "../../context/LanguageContext";
 import { scheduleWaterReminder } from "../../utils/waterReminders";
 
 const CUP_ML = 250;
@@ -104,6 +105,7 @@ const cup = StyleSheet.create({
 // ─────────────────────────────────────────────────────────────
 export default function WaterTracking() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { addWaterCup, habits } = useHabits();
 
   const [goal, setGoal] = useState(2000);
@@ -212,16 +214,16 @@ export default function WaterTracking() {
           onPress={() => router.back()}
         >
           <Ionicons name="chevron-back" size={22} color="#2563EB" />
-          <Text style={styles.backText}>Back</Text>
+          <Text style={styles.backText}>{t("back")}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>💧 Water Tracker</Text>
+        <Text style={styles.title}>{"💧 " + t("wt_title")}</Text>
 
         {/* Progress ring area */}
         <View style={styles.progressCard}>
           <View style={styles.progressCircle}>
             <Text style={styles.progressPercent}>{percent}%</Text>
-            <Text style={styles.progressSub}>of daily goal</Text>
+            <Text style={styles.progressSub}>{t("wt_of_daily_goal")}</Text>
           </View>
 
           <View style={styles.progressBarBg}>
@@ -236,16 +238,14 @@ export default function WaterTracking() {
 
           {isComplete && (
             <View style={styles.completeBadge}>
-              <Text style={styles.completeBadgeText}>🎉 Goal reached!</Text>
+              <Text style={styles.completeBadgeText}>{"🎉 " + t("goal_reached")}</Text>
             </View>
           )}
         </View>
 
         {/* Cups grid */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>
-            Tap a cup to log water · tap again to undo
-          </Text>
+          <Text style={styles.sectionTitle}>{t("tap_cup")}</Text>
           <View style={styles.cupsGrid}>
             {Array.from({ length: totalCups }).map((_, i) => (
               <WaterCup
@@ -257,13 +257,13 @@ export default function WaterTracking() {
             ))}
           </View>
           <Text style={styles.cupsSubtext}>
-            {filledCups} / {totalCups} cups · {CUP_ML}ml each
+            {filledCups} / {totalCups} {t("wt_cups_info").replace("{{n}}", CUP_ML)}
           </Text>
         </View>
 
         {/* Quick add buttons */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Quick add</Text>
+          <Text style={styles.sectionTitle}>{t("wt_quick_add")}</Text>
           <View style={styles.quickRow}>
             {[200, 330, 500, 750].map((ml) => (
               <TouchableOpacity
@@ -292,7 +292,7 @@ export default function WaterTracking() {
 
         {/* Reminders */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>⏰ Reminders</Text>
+          <Text style={styles.sectionTitle}>{t("wt_reminders_title")}</Text>
           <View style={styles.quickRow}>
             {[1, 2, 3].map((h) => (
               <TouchableOpacity
@@ -300,7 +300,7 @@ export default function WaterTracking() {
                 style={styles.reminderBtn}
                 onPress={() => scheduleWaterReminder(h)}
               >
-                <Text style={styles.reminderBtnText}>Every {h}h</Text>
+                <Text style={styles.reminderBtnText}>{t("wt_every_x_hours").replace("{{h}}", h)}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -312,9 +312,7 @@ export default function WaterTracking() {
           onPress={() => router.push("/tools/waterCalculator")}
         >
           <Ionicons name="calculator-outline" size={18} color="#2563EB" />
-          <Text style={styles.calcLinkText}>
-            Change daily goal · Water Calculator →
-          </Text>
+          <Text style={styles.calcLinkText}>{t("wt_change_goal")}</Text>
         </TouchableOpacity>
 
         <View style={{ height: 40 }} />

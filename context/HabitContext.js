@@ -5,7 +5,11 @@ import { useAuth } from "./authcontext";
 const STORAGE_KEY = "selectedHabits";
 
 const matchHabit = (habit, index, id) =>
-  habit?.id !== undefined ? habit.id === id : index === id;
+  habit?.id !== undefined
+    ? habit.id === id
+    : typeof id === "string"
+    ? habit.name === id
+    : index === id;
 
 export const HabitContext = createContext(undefined);
 
@@ -48,17 +52,8 @@ export const HabitProvider = ({ children }) => {
 
     loadHabits();
 
-    registerResetCallback(async () => {
-      try {
-        setHabits([]);
-        // Clear all user data; preserve only language preference
-        const allKeys = await AsyncStorage.getAllKeys();
-        const toRemove = allKeys.filter(k => k !== "appLanguage");
-        if (toRemove.length > 0) await AsyncStorage.multiRemove(toRemove);
-      } catch (e) {
-        console.log("Failed resetting habits:", e);
-      }
-    });
+    // Reset only in-memory state — AsyncStorage is cleared by authcontext
+    registerResetCallback(() => { setHabits([]); });
 
     return () => {
       registerResetCallback(null);
@@ -102,6 +97,14 @@ export const HabitProvider = ({ children }) => {
     await saveHabits(newHabits);
   };
 
+  const updateHabit = async (id, changes) => {
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      return { ...h, ...changes };
+    });
+    await saveHabits(nextHabits);
+  };
+
   const addCigarette = async (id) => {
     const today = new Date().toDateString();
     const nextHabits = habits.map((h, index) => {
@@ -115,6 +118,15 @@ export const HabitProvider = ({ children }) => {
       };
     });
     await saveHabits(nextHabits);
+
+    // Sincronizează smokingData pentru SmokingTracker din habitDetails
+    const updatedHabit = nextHabits.find((h, index) => matchHabit(h, index, id));
+    if (updatedHabit) {
+      const existingRaw = await AsyncStorage.getItem("smokingData");
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      existing[today] = updatedHabit.cigarettesToday;
+      await AsyncStorage.setItem("smokingData", JSON.stringify(existing));
+    }
   };
 
   const addWaterCup = async (id, amount = 250) => {
@@ -140,6 +152,18 @@ export const HabitProvider = ({ children }) => {
     });
     await saveHabits(nextHabits);
     await updateCalendarLog(nextHabits, today);
+
+    // Sincronizează și waterData pentru WaterTracker din habitDetails
+    const updatedHabit = nextHabits.find((h, index) => matchHabit(h, index, id));
+    if (updatedHabit) {
+      const existingRaw = await AsyncStorage.getItem("waterData");
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      const currentGoal = existing.goal || parseInt(updatedHabit.params?.dailyGoal || 2000);
+      await AsyncStorage.setItem(
+        "waterData",
+        JSON.stringify({ goal: currentGoal, drank: updatedHabit.waterTodayMl, date: today }),
+      );
+    }
   };
 
   const removeHabit = async (id) => {
@@ -186,19 +210,6 @@ export const HabitProvider = ({ children }) => {
     await updateCalendarLog(nextHabits, today);
   };
 
-  const addSweetItem = async (id) => {
-    const today = new Date().toDateString();
-    const nextHabits = habits.map((h, index) => {
-      if (!matchHabit(h, index, id)) return h;
-      const currentCount = h.sweetDate === today ? h.sweetCountToday || 0 : 0;
-      return {
-        ...h,
-        sweetCountToday: currentCount + 1,
-        sweetDate: today,
-      };
-    });
-    await saveHabits(nextHabits);
-  };
 
   return (
     <HabitContext.Provider
@@ -209,9 +220,9 @@ export const HabitProvider = ({ children }) => {
         completeHabit,
         uncompleteHabit,
         importHabits,
+        updateHabit,
         addCigarette,
         addWaterCup,
-        addSweetItem,
         addHabitCount,
         removeHabit,
       }}
