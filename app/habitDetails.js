@@ -6,6 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Animated,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,9 +17,13 @@ import {
   View
 } from "react-native";
 
+import { Svg, Rect, Text as SvgText, G } from "react-native-svg";
+
 import { useHabits } from "../context/HabitContext";
 import { habits as ALL_HABITS } from "../data/habits";
 import { useLanguage } from "../context/LanguageContext";
+import BirthdatePicker from "../components/BirthdatePicker";
+import { scheduleHabitReminder, cancelHabitReminder } from "../utils/habitNotifications";
 import {
   getCalorieAdjustment,
   getCyclePhase,
@@ -26,6 +33,454 @@ import {
 
 const TODAY = new Date().toDateString();
 const CUP_ML = 250;
+
+// ─────────────────────────────────────────────────────────────
+// Notes History Card
+// ─────────────────────────────────────────────────────────────
+function NotesHistory({ habit }) {
+  const { t } = useLanguage();
+  const [notes, setNotes] = useState([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const load = async () => {
+        try {
+          const key = `habit_notes_${habit.id ?? habit.name}`;
+          const raw = await AsyncStorage.getItem(key);
+          setNotes(raw ? JSON.parse(raw) : []);
+        } catch (_) {}
+      };
+      load();
+    }, [habit.id, habit.name]),
+  );
+
+  if (notes.length === 0) return null;
+
+  return (
+    <View style={notesStyle.card}>
+      <Text style={notesStyle.title}>{t("journal_title")}</Text>
+      {notes.slice(0, 7).map((entry, i) => (
+        <View key={i} style={[notesStyle.entry, i < notes.length - 1 && notesStyle.entryBorder]}>
+          <Text style={notesStyle.date}>{entry.date}</Text>
+          <Text style={notesStyle.note}>{entry.note}</Text>
+        </View>
+      ))}
+      {notes.length > 7 && (
+        <Text style={notesStyle.more}>{t("more_entries", { n: notes.length - 7 })}</Text>
+      )}
+    </View>
+  );
+}
+
+const notesStyle = StyleSheet.create({
+  card: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 25,
+    padding: 20,
+    marginBottom: 16,
+    shadowColor: "#000",
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#374151",
+    marginBottom: 14,
+  },
+  entry: {
+    paddingVertical: 12,
+  },
+  entryBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
+  date: {
+    fontSize: 11,
+    color: "#9CA3AF",
+    fontWeight: "700",
+    marginBottom: 4,
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+  },
+  note: {
+    fontSize: 14,
+    color: "#374151",
+    lineHeight: 20,
+  },
+  more: {
+    fontSize: 12,
+    color: "#A78BFA",
+    fontWeight: "700",
+    marginTop: 8,
+    textAlign: "center",
+  },
+});
+
+// ─────────────────────────────────────────────────────────────
+// Weekly Stats Card — 7-day bar chart + 30-day success rate
+// ─────────────────────────────────────────────────────────────
+function WeeklyStatsCard({ habit }) {
+  const { t } = useLanguage();
+  const [log, setLog] = useState([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const load = async () => {
+        try {
+          const key = `habit_log_${habit.id ?? habit.name}`;
+          const raw = await AsyncStorage.getItem(key);
+          const stored = raw ? JSON.parse(raw) : [];
+          // Also inject today if habit was completed today (for habits completed before this feature)
+          const today = new Date().toDateString();
+          const merged =
+            habit.lastCompletedDate === today && !stored.includes(today)
+              ? [...stored, today]
+              : stored;
+          setLog(merged);
+        } catch (_) {}
+      };
+      load();
+    }, [habit.id, habit.name, habit.lastCompletedDate]),
+  );
+
+  // Build last 7 days array
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const key = d.toDateString();
+    return {
+      key,
+      label: d.toLocaleDateString("en", { weekday: "short" }),
+      done: log.includes(key),
+      isToday: key === new Date().toDateString(),
+    };
+  });
+
+  // 30-day success rate
+  const rate30 = (() => {
+    let count = 0;
+    for (let i = 0; i < 30; i++) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      if (log.includes(d.toDateString())) count++;
+    }
+    const total = Math.min(log.length > 0 ? 30 : 0, 30);
+    if (total === 0) return null;
+    return Math.round((count / 30) * 100);
+  })();
+
+  const doneThisWeek = days.filter((d) => d.done).length;
+
+  if (log.length === 0 && habit.lastCompletedDate !== new Date().toDateString()) {
+    return null; // Nu afisa daca nu exista date inca
+  }
+
+  return (
+    <View style={statsCardStyles.card}>
+      <View style={statsCardStyles.header}>
+        <Text style={statsCardStyles.title}>{t("weekly_progress")}</Text>
+        {rate30 !== null && (
+          <View style={statsCardStyles.rateBadge}>
+            <Text style={statsCardStyles.rateText}>{t("this_month_pct", { n: rate30 })}</Text>
+          </View>
+        )}
+      </View>
+
+      <View style={statsCardStyles.barsRow}>
+        {days.map((day, i) => (
+          <View key={i} style={statsCardStyles.barCol}>
+            <View style={statsCardStyles.barTrack}>
+              <View
+                style={[
+                  statsCardStyles.barFill,
+                  {
+                    height: day.done ? "100%" : 4,
+                    backgroundColor: day.done
+                      ? day.isToday
+                        ? "#7C3AED"
+                        : "#10B981"
+                      : "#E5E7EB",
+                  },
+                ]}
+              />
+            </View>
+            <Text
+              style={[
+                statsCardStyles.dayLabel,
+                day.isToday && statsCardStyles.dayLabelToday,
+                day.done && statsCardStyles.dayLabelDone,
+              ]}
+            >
+              {day.label}
+            </Text>
+            <Text style={statsCardStyles.dayDot}>{day.done ? "✓" : "·"}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={statsCardStyles.footer}>
+        <Text style={statsCardStyles.footerText}>
+          {t("days_this_week", { n: doneThisWeek })}
+          {doneThisWeek === 7 ? " 🔥" : doneThisWeek >= 5 ? " 💪" : ""}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const statsCardStyles = StyleSheet.create({
+  card: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 25,
+    padding: 20,
+    marginBottom: 16,
+    shadowColor: "#000",
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 18,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#374151",
+  },
+  rateBadge: {
+    backgroundColor: "#F3E8FF",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  rateText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#7C3AED",
+  },
+  barsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    marginBottom: 12,
+    gap: 4,
+  },
+  barCol: {
+    flex: 1,
+    alignItems: "center",
+    gap: 4,
+  },
+  barTrack: {
+    width: "70%",
+    height: 52,
+    backgroundColor: "#F3F4F6",
+    borderRadius: 8,
+    overflow: "hidden",
+    justifyContent: "flex-end",
+  },
+  barFill: {
+    width: "100%",
+    borderRadius: 8,
+  },
+  dayLabel: {
+    fontSize: 10,
+    color: "#9CA3AF",
+    fontWeight: "600",
+  },
+  dayLabelToday: {
+    color: "#7C3AED",
+    fontWeight: "800",
+  },
+  dayLabelDone: {
+    color: "#374151",
+  },
+  dayDot: {
+    fontSize: 10,
+    color: "#10B981",
+    fontWeight: "700",
+    height: 14,
+  },
+  footer: {
+    borderTopWidth: 1,
+    borderTopColor: "#F3F4F6",
+    paddingTop: 12,
+    alignItems: "center",
+  },
+  footerText: {
+    fontSize: 13,
+    color: "#6B7280",
+    fontWeight: "600",
+  },
+});
+
+// ─────────────────────────────────────────────────────────────
+// Monthly Progress Chart — 30-day SVG bar chart
+// ─────────────────────────────────────────────────────────────
+function MonthlyProgressChart({ habit }) {
+  const [log, setLog] = useState([]);
+  const [chartWidth, setChartWidth] = useState(320);
+
+  useFocusEffect(
+    useCallback(() => {
+      const load = async () => {
+        try {
+          const key = `habit_log_${habit.id ?? habit.name}`;
+          const raw = await AsyncStorage.getItem(key);
+          const stored = raw ? JSON.parse(raw) : [];
+          const today = new Date().toDateString();
+          const merged =
+            habit.lastCompletedDate === today && !stored.includes(today)
+              ? [...stored, today]
+              : stored;
+          setLog(merged);
+        } catch (_) {}
+      };
+      load();
+    }, [habit.id, habit.name, habit.lastCompletedDate]),
+  );
+
+  const days = Array.from({ length: 30 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (29 - i));
+    return {
+      date: d,
+      done: log.includes(d.toDateString()),
+      isToday: i === 29,
+    };
+  });
+
+  const doneCount = days.filter(d => d.done).length;
+
+  let bestStreak = 0, cur = 0;
+  for (const d of days) {
+    if (d.done) { cur++; if (cur > bestStreak) bestStreak = cur; }
+    else cur = 0;
+  }
+
+  if (log.length === 0 && habit.lastCompletedDate !== new Date().toDateString()) return null;
+
+  const chartH = 72;
+  const barMaxH = 54;
+  const labelH = 18;
+  const totalH = chartH + labelH;
+  const BAR_COUNT = 30;
+  const gap = 2.5;
+
+  return (
+    <View style={monthStyle.card}>
+      <View style={monthStyle.header}>
+        <Text style={monthStyle.title}>📅 30-Day History</Text>
+        <View style={monthStyle.badge}>
+          <Text style={monthStyle.badgeText}>{doneCount}/30 days</Text>
+        </View>
+      </View>
+
+      <View onLayout={e => setChartWidth(e.nativeEvent.layout.width)}>
+        <Svg width={chartWidth} height={totalH}>
+          {days.map((day, i) => {
+            const bw = Math.max((chartWidth - gap * (BAR_COUNT - 1)) / BAR_COUNT, 2);
+            const x = i * (bw + gap);
+            const barH = day.done ? barMaxH : 4;
+            const y = chartH - barH;
+            const fill = day.done
+              ? (day.isToday ? "#7C3AED" : "#A78BFA")
+              : "#EDE9FE";
+            const showLabel = day.date.getDay() === 1 || i === 0;
+            return (
+              <G key={i}>
+                <Rect x={x} y={y} width={bw} height={barH} rx={bw / 2} fill={fill} />
+                {showLabel && (
+                  <SvgText
+                    x={x + bw / 2}
+                    y={totalH - 2}
+                    fontSize={8}
+                    fill="#9CA3AF"
+                    textAnchor="middle"
+                    fontWeight="600"
+                  >
+                    {day.date.toLocaleDateString("en", { day: "numeric", month: "short" })}
+                  </SvgText>
+                )}
+              </G>
+            );
+          })}
+        </Svg>
+      </View>
+
+      <View style={monthStyle.stats}>
+        <View style={monthStyle.stat}>
+          <Text style={monthStyle.statVal}>{doneCount}</Text>
+          <Text style={monthStyle.statLbl}>Completed</Text>
+        </View>
+        <View style={monthStyle.statDiv} />
+        <View style={monthStyle.stat}>
+          <Text style={monthStyle.statVal}>{Math.round((doneCount / 30) * 100)}%</Text>
+          <Text style={monthStyle.statLbl}>Rate</Text>
+        </View>
+        <View style={monthStyle.statDiv} />
+        <View style={monthStyle.stat}>
+          <Text style={monthStyle.statVal}>{bestStreak}</Text>
+          <Text style={monthStyle.statLbl}>Best streak</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const monthStyle = StyleSheet.create({
+  card: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 25,
+    padding: 20,
+    marginBottom: 16,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.09,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  title: { fontSize: 16, fontWeight: "700", color: "#374151" },
+  badge: {
+    backgroundColor: "#EDE9FE",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  badgeText: { fontSize: 12, fontWeight: "700", color: "#7C3AED" },
+  stats: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: "#F3F4F6",
+  },
+  stat: { alignItems: "center" },
+  statVal: { fontSize: 22, fontWeight: "800", color: "#1F2937" },
+  statLbl: {
+    fontSize: 10,
+    color: "#9CA3AF",
+    fontWeight: "600",
+    marginTop: 2,
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+  },
+  statDiv: { width: 1, backgroundColor: "#F3F4F6" },
+});
 
 // ─────────────────────────────────────────────────────────────
 // Pulse animation hook
@@ -298,7 +753,7 @@ function WaterTracker({ habit }) {
 // Embedded Quit Smoking Tracker
 // ─────────────────────────────────────────────────────────────
 function SmokingTracker({ habit }) {
-  const { addCigarette } = useHabits();
+  const { addCigarette, removeCigarette } = useHabits();
   const { t } = useLanguage();
   const [todayCount, setTodayCount] = useState(0);
   const [history, setHistory] = useState({});
@@ -345,6 +800,7 @@ function SmokingTracker({ habit }) {
     const newHistory = { ...history, [TODAY]: newCount };
     setHistory(newHistory);
     await saveData(newHistory);
+    await removeCigarette(habit.id ?? habit.name);
   };
 
   const targetPerDay = parseInt(habit?.params?.cigarettesPerDay || 0);
@@ -2379,10 +2835,12 @@ function DurationTracker({ habit, paramDef }) {
   };
 
   const fmtTarget = (() => {
-    const m = parseInt(target) || 0;
-    if (m < 60) return `${m} min`;
-    const h = Math.floor(m / 60);
-    const rem = m % 60;
+    const val = parseInt(target) || 0;
+    const isTimeBased = !paramDef.unit || ["min", "hrs", "h"].includes(paramDef.unit);
+    if (!isTimeBased) return `${val} ${paramDef.unit}`;
+    if (val < 60) return `${val} min`;
+    const h = Math.floor(val / 60);
+    const rem = val % 60;
     return rem === 0 ? `${h}h` : `${h}h ${rem}min`;
   })();
 
@@ -2670,31 +3128,37 @@ const CAL_ACTIVITIES = [
   { key: "active",    label: "Active",    description: "6-7 days/week",      emoji: "💪", multiplier: 1.725 },
 ];
 
-function InlineCalorieCalculator() {
+function InlineCalorieCalculator({ habitName }) {
   const [open, setOpen] = useState(false);
   const [unit, setUnit] = useState("metric");
   const [gender, setGender] = useState("female");
   const [weight, setWeight] = useState("");
   const [height, setHeight] = useState("");
-  const [age, setAge] = useState("");
+  const [birthdate, setBirthdate] = useState("");
   const [activity, setActivity] = useState("moderate");
   const [maintenance, setMaintenance] = useState(null);
   const [loss, setLoss] = useState(null);
   const [gain, setGain] = useState(null);
   const [bmi, setBmi] = useState(null);
+  const [macros, setMacros] = useState(null);
   const [cyclePhase, setCyclePhase] = useState("");
   const [adjustment, setAdjustment] = useState(0);
+  const [cycleModal, setCycleModal] = useState(false);
+  const [cycleDay, setCycleDay] = useState("");
+  const [cycleMonth, setCycleMonth] = useState("");
+  const [cycleYear, setCycleYear] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
-        const [healthRaw, cycleRaw] = await AsyncStorage.multiGet(["userHealthData", "cycleData"])
-          .then((pairs) => pairs.map(([, v]) => v));
+        const [healthRaw, cycleRaw, calRaw] = await AsyncStorage.multiGet([
+          "userHealthData", "cycleData", "calorieGoal",
+        ]).then((pairs) => pairs.map(([, v]) => v));
         if (healthRaw) {
           const d = JSON.parse(healthRaw);
           setWeight(d.weight || "");
           setHeight(d.height || "");
-          setAge(d.age || "");
+          setBirthdate(d.birthdate || "");
           setGender(d.gender || "female");
           setUnit(d.unit || "metric");
           setActivity(d.activity || "moderate");
@@ -2703,19 +3167,78 @@ function InlineCalorieCalculator() {
           const c = JSON.parse(cycleRaw);
           if (c?.date) setCyclePhase(getCyclePhase(c.date));
         }
+        if (calRaw) {
+          const cal = JSON.parse(calRaw);
+          setMaintenance(cal.maintenance);
+          setLoss(cal.loss);
+          setGain(cal.gain);
+          if (cal.bmi) setBmi(cal.bmi);
+          if (cal.macros) setMacros(cal.macros);
+        }
       } catch (_) {}
     })();
   }, []);
 
+  const saveCycleDate = async () => {
+    const d = cycleDay.padStart(2, "0");
+    const m = cycleMonth.padStart(2, "0");
+    const y = cycleYear || new Date().getFullYear().toString();
+    const dateStr = `${y}-${m}-${d}`;
+    if (!cycleDay || !cycleMonth) return;
+    try {
+      await AsyncStorage.setItem("cycleData", JSON.stringify({ date: dateStr }));
+    } catch (_) {}
+    const newPhase = getCyclePhase(dateStr);
+    setCyclePhase(newPhase);
+    setCycleModal(false);
+    // Recalculează automat dacă avem deja datele necesare
+    if (weight && height && age) {
+      const wRaw = Number(weight);
+      const hRaw = Number(height);
+      const a = Number(age);
+      if (wRaw && hRaw && a) {
+        const wKg = unit === "imperial" ? wRaw * 0.453592 : wRaw;
+        const hCm = unit === "imperial" ? hRaw * 2.54 : hRaw;
+        const bmr = gender === "female"
+          ? 10 * wKg + 6.25 * hCm - 5 * a - 161
+          : 10 * wKg + 6.25 * hCm - 5 * a + 5;
+        const mult = CAL_ACTIVITIES.find(l => l.key === activity)?.multiplier ?? 1.55;
+        const base = Math.round(bmr * mult);
+        const adj = getCalorieAdjustment(newPhase);
+        const final = base + adj;
+        setAdjustment(adj);
+        setMaintenance(final);
+        setLoss(final - 400);
+        setGain(final + 300);
+        try {
+          await AsyncStorage.setItem("calorieGoal",
+            JSON.stringify({ maintenance: final, loss: final - 400, gain: final + 300, bmi, savedAt: new Date().toISOString() }));
+        } catch (_) {}
+      }
+    }
+  };
+
   const calculate = async () => {
     const wRaw = Number(weight);
     const hRaw = Number(height);
-    const a = Number(age);
+    // Support both birthdate (new) and age fallback (legacy)
+    const a = (() => {
+      if (birthdate) {
+        const [dd, mm, yyyy] = birthdate.split("/");
+        const birth = new Date(+yyyy, +mm - 1, +dd);
+        const today = new Date();
+        let age = today.getFullYear() - birth.getFullYear();
+        const m = today.getMonth() - birth.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+        return age;
+      }
+      return 0;
+    })();
     if (!wRaw || !hRaw || !a) return;
     const wKg = unit === "imperial" ? wRaw * 0.453592 : wRaw;
     const hCm = unit === "imperial" ? hRaw * 2.54 : hRaw;
     try {
-      await AsyncStorage.setItem("userHealthData", JSON.stringify({ weight, height, age, gender, unit, activity }));
+      await AsyncStorage.setItem("userHealthData", JSON.stringify({ weight, height, birthdate, gender, unit, activity }));
     } catch (_) {}
     const bmr = gender === "female"
       ? 10 * wKg + 6.25 * hCm - 5 * a - 161
@@ -2724,13 +3247,34 @@ function InlineCalorieCalculator() {
     const base = Math.round(bmr * mult);
     const adj = gender === "female" && cyclePhase ? getCalorieAdjustment(cyclePhase) : 0;
     const final = base + adj;
-    setBmi(parseFloat((wKg / Math.pow(hCm / 100, 2)).toFixed(1)));
+    const bmiVal = parseFloat((wKg / Math.pow(hCm / 100, 2)).toFixed(1));
+
+    // Macros
+    const fiberG = gender === "female" ? 25 : 38;
+    const buildMacros = (kcal, proteinMult) => {
+      const pG = Math.round(wKg * proteinMult);
+      const fG = Math.round((kcal * 0.28) / 9);
+      const cG = Math.max(Math.round((kcal - pG * 4 - fG * 9) / 4), 0);
+      const sG = Math.round((kcal * 0.10) / 4);
+      return { protein: pG, proteinKcal: pG * 4, fat: fG, fatKcal: fG * 9, carbs: cG, carbsKcal: cG * 4, fiber: fiberG, sugar: sG };
+    };
+    const macrosVal = {
+      loss:     buildMacros(final - 400, 2.2),
+      maintain: buildMacros(final,       1.7),
+      gain:     buildMacros(final + 300, 1.9),
+    };
+
+    setBmi(bmiVal);
+    setMacros(macrosVal);
     setAdjustment(adj);
     setMaintenance(final);
     setLoss(final - 400);
     setGain(final + 300);
     try {
-      await AsyncStorage.setItem("calorieGoal", JSON.stringify({ maintenance: final, loss: final - 400, gain: final + 300, savedAt: new Date().toISOString() }));
+      await AsyncStorage.setItem("calorieGoal", JSON.stringify({
+        maintenance: final, loss: final - 400, gain: final + 300,
+        bmi: bmiVal, macros: macrosVal, savedAt: new Date().toISOString()
+      }));
     } catch (_) {}
   };
 
@@ -2743,32 +3287,100 @@ function InlineCalorieCalculator() {
 
   return (
     <View style={cal.card}>
-      {/* Header / toggle */}
-      <TouchableOpacity style={cal.header} onPress={() => setOpen((o) => !o)} activeOpacity={0.8}>
-        <Text style={cal.headerEmoji}>🔥</Text>
+      {/* ── Header ── */}
+      <TouchableOpacity style={cal.header} onPress={() => setOpen(o => !o)} activeOpacity={0.8}>
+        <LinearGradient colors={["#A855F7", "#EC4899"]} style={cal.headerIcon}>
+          <Text style={{ fontSize: 16 }}>🔥</Text>
+        </LinearGradient>
         <View style={{ flex: 1 }}>
           <Text style={cal.headerTitle}>Calorie Calculator</Text>
-          {!open && maintenance !== null && (
-            <Text style={cal.headerSub}>{maintenance} kcal maintenance · saved</Text>
-          )}
-          {!open && maintenance === null && (
-            <Text style={cal.headerSub}>Find your daily calorie needs</Text>
-          )}
+          <Text style={cal.headerSub}>
+            {maintenance !== null
+              ? `${maintenance} kcal maintenance · tap to ${open ? "collapse" : "edit"}`
+              : "Tap to calculate your daily needs"}
+          </Text>
         </View>
-        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={20} color="#7C3AED" />
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={18} color="#A855F7" />
       </TouchableOpacity>
+
+      {/* ── Saved summary (collapsed) ── */}
+      {!open && maintenance !== null && (
+        <View style={cal.summaryRow}>
+          <View style={cal.summaryChip}>
+            <Text style={cal.summaryLabel}>Maintain</Text>
+            <Text style={[cal.summaryVal, { color: "#7C3AED" }]}>{maintenance}</Text>
+          </View>
+          <View style={cal.summaryChip}>
+            <Text style={cal.summaryLabel}>Loss</Text>
+            <Text style={[cal.summaryVal, { color: "#EC4899" }]}>{loss}</Text>
+          </View>
+          <View style={cal.summaryChip}>
+            <Text style={cal.summaryLabel}>Gain</Text>
+            <Text style={[cal.summaryVal, { color: "#D97706" }]}>{gain}</Text>
+          </View>
+          {bmi && (() => {
+            const bs = getBmiStatus(bmi);
+            return (
+              <View style={cal.summaryChip}>
+                <Text style={cal.summaryLabel}>BMI</Text>
+                <Text style={[cal.summaryVal, { color: bs.color }]}>{bmi}</Text>
+              </View>
+            );
+          })()}
+        </View>
+      )}
+
+      {/* ── Macro highlight — specific to habit type ── */}
+      {maintenance !== null && macros && (() => {
+        const isProtein = habitName?.toLowerCase().includes("protein");
+        const isSugar   = habitName?.toLowerCase().includes("sugar");
+        if (!isProtein && !isSugar) return null;
+        const m = macros.maintain;
+        return (
+          <View style={cal.macroHighlight}>
+            {isProtein && (
+              <>
+                <Text style={cal.macroHighlightTitle}>🍗 Your Protein Goal</Text>
+                <View style={cal.macroHighlightRow}>
+                  {[
+                    { label: "Weight Loss",   val: macros.loss.protein,     note: "2.2g/kg", color: "#EC4899" },
+                    { label: "Maintenance",   val: macros.maintain.protein, note: "1.7g/kg", color: "#7C3AED" },
+                    { label: "Weight Gain",   val: macros.gain.protein,     note: "1.9g/kg", color: "#F59E0B" },
+                  ].map(item => (
+                    <View key={item.label} style={cal.macroHighlightChip}>
+                      <Text style={[cal.macroHighlightVal, { color: item.color }]}>{item.val}g</Text>
+                      <Text style={cal.macroHighlightKcal}>{item.val * 4} kcal</Text>
+                      <Text style={cal.macroHighlightLabel}>{item.label}</Text>
+                      <Text style={cal.macroHighlightNote}>{item.note}</Text>
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
+            {isSugar && (
+              <>
+                <Text style={cal.macroHighlightTitle}>🍬 Max Daily Sugar</Text>
+                <View style={[cal.macroHighlightChip, { alignSelf: "center", paddingHorizontal: 24 }]}>
+                  <Text style={[cal.macroHighlightVal, { color: "#EC4899", fontSize: 32 }]}>
+                    {"< "}{m.sugar}g
+                  </Text>
+                  <Text style={cal.macroHighlightKcal}>{m.sugar * 4} kcal</Text>
+                  <Text style={cal.macroHighlightLabel}>Added sugars limit</Text>
+                  <Text style={cal.macroHighlightNote}>WHO: max 10% of calories</Text>
+                </View>
+              </>
+            )}
+          </View>
+        );
+      })()}
 
       {open && (
         <View style={cal.body}>
           {/* Unit toggle */}
-          <View style={cal.toggleRow}>
-            {["metric", "imperial"].map((u) => (
-              <TouchableOpacity
-                key={u}
-                style={[cal.toggleBtn, unit === u && cal.toggleActive]}
-                onPress={() => setUnit(u)}
-              >
-                <Text style={[cal.toggleTxt, unit === u && cal.toggleTxtActive]}>
+          <View style={cal.seg}>
+            {["metric", "imperial"].map(u => (
+              <TouchableOpacity key={u} style={[cal.segBtn, unit === u && cal.segActive]} onPress={() => setUnit(u)}>
+                <Text style={[cal.segTxt, unit === u && cal.segTxtActive]}>
                   {u === "metric" ? "kg / cm" : "lbs / in"}
                 </Text>
               </TouchableOpacity>
@@ -2777,42 +3389,44 @@ function InlineCalorieCalculator() {
 
           {/* Gender */}
           <View style={cal.row}>
-            {["female", "male"].map((g) => (
+            {["female", "male"].map(g => (
               <TouchableOpacity
                 key={g}
                 style={[cal.genderBtn, gender === g && (g === "female" ? cal.genderF : cal.genderM)]}
                 onPress={() => setGender(g)}
               >
-                <Text style={[cal.genderTxt, gender === g && (g === "female" ? cal.genderFTxt : cal.genderMTxt)]}>
+                <Text style={[cal.genderTxt, gender === g && (g === "female" ? { color: "#EC4899" } : { color: "#2563EB" })]}>
                   {g === "female" ? "♀ Female" : "♂ Male"}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
 
-          {/* Inputs */}
-          {[
-            { label: unit === "imperial" ? "Weight (lbs)" : "Weight (kg)", val: weight, set: setWeight, ph: unit === "imperial" ? "154" : "70" },
-            { label: unit === "imperial" ? "Height (in)" : "Height (cm)", val: height, set: setHeight, ph: unit === "imperial" ? "67" : "170" },
-            { label: "Age", val: age, set: setAge, ph: "25" },
-          ].map(({ label, val, set, ph }) => (
-            <View key={label}>
-              <Text style={cal.label}>{label}</Text>
-              <TextInput
-                style={cal.input}
-                keyboardType="numeric"
-                placeholder={ph}
-                placeholderTextColor="#C4B5FD"
-                value={val}
-                onChangeText={set}
-              />
+          {/* Weight + Height side by side */}
+          <View style={cal.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={cal.label}>{unit === "imperial" ? "Weight (lbs)" : "Weight (kg)"}</Text>
+              <TextInput style={cal.input} keyboardType="numeric"
+                placeholder={unit === "imperial" ? "154" : "70"} placeholderTextColor="#C4B5FD"
+                value={weight} onChangeText={setWeight} />
             </View>
-          ))}
+            <View style={{ width: 10 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={cal.label}>{unit === "imperial" ? "Height (in)" : "Height (cm)"}</Text>
+              <TextInput style={cal.input} keyboardType="numeric"
+                placeholder={unit === "imperial" ? "67" : "170"} placeholderTextColor="#C4B5FD"
+                value={height} onChangeText={setHeight} />
+            </View>
+          </View>
+
+          {/* Birthdate */}
+          <Text style={cal.label}>Date of Birth</Text>
+          <BirthdatePicker value={birthdate} onChange={setBirthdate} accentColor="#A855F7" />
 
           {/* Activity */}
           <Text style={cal.label}>Activity Level</Text>
-          <View style={cal.activityGrid}>
-            {CAL_ACTIVITIES.map((lv) => (
+          <View style={cal.actGrid}>
+            {CAL_ACTIVITIES.map(lv => (
               <TouchableOpacity
                 key={lv.key}
                 style={[cal.actBtn, activity === lv.key && cal.actBtnActive]}
@@ -2825,64 +3439,180 @@ function InlineCalorieCalculator() {
             ))}
           </View>
 
-          {/* Cycle badge */}
-          {gender === "female" && cyclePhase ? (
-            <View style={cal.cycleBadge}>
-              <Ionicons name="checkmark-circle" size={14} color="#10B981" />
-              <Text style={cal.cycleBadgeTxt}>Cycle Tracker connected · {cyclePhase} phase</Text>
-            </View>
-          ) : gender === "female" ? (
-            <View style={cal.cycleHint}>
-              <Text style={cal.cycleHintTxt}>🌸 Link Cycle Tracker for phase-based calorie adjustment</Text>
-            </View>
-          ) : null}
+          {/* Cycle link */}
+          {gender === "female" && (
+            <>
+              <View style={cyclePhase ? cal.cycleConnected : cal.cycleBanner}>
+                <Text style={{ fontSize: 16 }}>{cyclePhase ? "✅" : "🌸"}</Text>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    const today = new Date();
+                    setCycleDay(String(today.getDate()));
+                    setCycleMonth(String(today.getMonth() + 1));
+                    setCycleYear(String(today.getFullYear()));
+                    setCycleModal(true);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={cyclePhase ? cal.cycleConnTxt : cal.cycleBannerTxt}>
+                    {cyclePhase
+                      ? `Cycle connected · ${cyclePhase} phase — tap to update`
+                      : "Link Cycle Tracker for phase-based adjustment"}
+                  </Text>
+                </TouchableOpacity>
+                {cyclePhase ? (
+                  <TouchableOpacity
+                    onPress={async () => {
+                      await AsyncStorage.removeItem("cycleData");
+                      setCyclePhase("");
+                      setAdjustment(0);
+                    }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="close-circle" size={18} color="#EF4444" />
+                  </TouchableOpacity>
+                ) : (
+                  <Ionicons name="chevron-forward" size={14} color="#EC4899" />
+                )}
+              </View>
 
-          <TouchableOpacity style={cal.calcBtn} onPress={calculate} activeOpacity={0.8}>
+              <Modal visible={cycleModal} transparent animationType="slide">
+                <KeyboardAvoidingView
+                  style={{ flex: 1 }}
+                  behavior={Platform.OS === "ios" ? "padding" : "height"}
+                >
+                  <TouchableOpacity
+                    style={cal.modalOverlay}
+                    activeOpacity={1}
+                    onPress={() => setCycleModal(false)}
+                  >
+                    <TouchableOpacity activeOpacity={1} style={cal.modalSheet}>
+                      <View style={cal.modalHandle} />
+                      <Text style={cal.modalTitle}>🌸 First day of last period</Text>
+                      <Text style={cal.modalSub}>Enter the date your last period started</Text>
+
+                      <View style={cal.modalDateRow}>
+                        <View style={cal.modalDateField}>
+                          <Text style={cal.modalDateLabel}>Day</Text>
+                          <TextInput
+                            style={cal.modalDateInput}
+                            keyboardType="numeric"
+                            maxLength={2}
+                            placeholder="DD"
+                            placeholderTextColor="#C4B5FD"
+                            value={cycleDay}
+                            onChangeText={setCycleDay}
+                          />
+                        </View>
+                        <View style={cal.modalDateField}>
+                          <Text style={cal.modalDateLabel}>Month</Text>
+                          <TextInput
+                            style={cal.modalDateInput}
+                            keyboardType="numeric"
+                            maxLength={2}
+                            placeholder="MM"
+                            placeholderTextColor="#C4B5FD"
+                            value={cycleMonth}
+                            onChangeText={setCycleMonth}
+                          />
+                        </View>
+                        <View style={cal.modalDateField}>
+                          <Text style={cal.modalDateLabel}>Year</Text>
+                          <TextInput
+                            style={cal.modalDateInput}
+                            keyboardType="numeric"
+                            maxLength={4}
+                            placeholder="YYYY"
+                            placeholderTextColor="#C4B5FD"
+                            value={cycleYear}
+                            onChangeText={setCycleYear}
+                          />
+                        </View>
+                      </View>
+
+                      <TouchableOpacity style={cal.modalSaveBtn} onPress={saveCycleDate}>
+                        <Text style={cal.modalSaveTxt}>Save & Connect ✓</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={cal.modalCancelBtn} onPress={() => setCycleModal(false)}>
+                        <Text style={cal.modalCancelTxt}>Cancel</Text>
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  </TouchableOpacity>
+                </KeyboardAvoidingView>
+              </Modal>
+            </>
+          )}
+
+          {/* Cycle phase info card — shown immediately after connecting, even before calculating */}
+          {gender === "female" && cyclePhase && maintenance === null && (() => {
+            const mood = getMoodInfo(cyclePhase);
+            const adj = getCalorieAdjustment(cyclePhase);
+            return (
+              <View style={[cal.phaseCard, { borderColor: mood.color + "44", marginBottom: 14 }]}>
+                <Text style={cal.phaseTitle}>{mood.emoji} {cyclePhase} phase</Text>
+                <Text style={cal.phaseSub}>{getPhaseAdvice(cyclePhase)}</Text>
+                {adj !== 0 && (
+                  <Text style={[cal.phaseAdj, { color: adj > 0 ? "#D97706" : "#059669" }]}>
+                    {adj > 0 ? "+" : ""}{adj} kcal will be adjusted in your calculation
+                  </Text>
+                )}
+              </View>
+            );
+          })()}
+
+          {/* Calculate button */}
+          <TouchableOpacity style={cal.calcBtn} onPress={calculate} activeOpacity={0.85}>
             <Text style={cal.calcBtnTxt}>Calculate</Text>
           </TouchableOpacity>
 
           {/* Results */}
           {maintenance !== null && (
             <View style={cal.results}>
-              {bmi && (() => {
-                const s = getBmiStatus(bmi);
-                return (
-                  <View style={[cal.resultCard, { borderLeftColor: s.color }]}>
-                    <Text style={cal.resultTitle}>BMI</Text>
-                    <Text style={[cal.resultVal, { color: s.color }]}>{bmi}</Text>
-                    <Text style={[cal.resultSub, { color: s.color }]}>{s.label}</Text>
-                  </View>
-                );
-              })()}
-
               {gender === "female" && cyclePhase && (() => {
                 const mood = getMoodInfo(cyclePhase);
                 return (
-                  <View style={[cal.resultCard, { borderLeftColor: mood.color }]}>
-                    <Text style={cal.resultTitle}>{mood.emoji} {cyclePhase} phase</Text>
-                    <Text style={cal.resultSub}>{getPhaseAdvice(cyclePhase)}</Text>
-                    <Text style={[cal.resultVal, { color: adjustment > 0 ? "#D97706" : "#10B981", fontSize: 18 }]}>
-                      {adjustment > 0 ? `+${adjustment} kcal` : "No adjustment"}
-                    </Text>
+                  <View style={[cal.phaseCard, { borderColor: mood.color + "44" }]}>
+                    <Text style={cal.phaseTitle}>{mood.emoji} {cyclePhase} phase</Text>
+                    <Text style={cal.phaseSub}>{getPhaseAdvice(cyclePhase)}</Text>
+                    {adjustment !== 0 && (
+                      <Text style={[cal.phaseAdj, { color: adjustment > 0 ? "#D97706" : "#059669" }]}>
+                        {adjustment > 0 ? "+" : ""}{adjustment} kcal adjusted
+                      </Text>
+                    )}
                   </View>
                 );
               })()}
 
-              <View style={[cal.resultCard, { borderLeftColor: "#A855F7" }]}>
-                <Text style={cal.resultTitle}>Maintenance</Text>
-                <Text style={cal.resultVal}>{maintenance} kcal</Text>
-                <Text style={cal.resultSub}>Stay at current weight</Text>
+              {/* 3 cards side by side */}
+              <View style={cal.resultRow}>
+                <View style={[cal.resultChip, { borderTopColor: "#7C3AED" }]}>
+                  <Text style={cal.chipLabel}>Maintain</Text>
+                  <Text style={[cal.chipVal, { color: "#7C3AED" }]}>{maintenance}</Text>
+                  <Text style={cal.chipUnit}>kcal</Text>
+                </View>
+                <View style={[cal.resultChip, { borderTopColor: "#EC4899" }]}>
+                  <Text style={cal.chipLabel}>Loss</Text>
+                  <Text style={[cal.chipVal, { color: "#EC4899" }]}>{loss}</Text>
+                  <Text style={cal.chipUnit}>kcal</Text>
+                </View>
+                <View style={[cal.resultChip, { borderTopColor: "#F59E0B" }]}>
+                  <Text style={cal.chipLabel}>Gain</Text>
+                  <Text style={[cal.chipVal, { color: "#D97706" }]}>{gain}</Text>
+                  <Text style={cal.chipUnit}>kcal</Text>
+                </View>
               </View>
-              <View style={[cal.resultCard, { borderLeftColor: "#EC4899" }]}>
-                <Text style={cal.resultTitle}>Weight Loss</Text>
-                <Text style={[cal.resultVal, { color: "#EC4899" }]}>{loss} kcal</Text>
-                <Text style={cal.resultSub}>−400 kcal deficit</Text>
-              </View>
-              <View style={[cal.resultCard, { borderLeftColor: "#F59E0B" }]}>
-                <Text style={cal.resultTitle}>Weight Gain</Text>
-                <Text style={[cal.resultVal, { color: "#D97706" }]}>{gain} kcal</Text>
-                <Text style={cal.resultSub}>+300 kcal surplus</Text>
-              </View>
+
+              {bmi && (() => {
+                const bs = getBmiStatus(bmi);
+                return (
+                  <View style={[cal.bmiRow, { backgroundColor: bs.color + "12" }]}>
+                    <Text style={cal.bmiLabel}>BMI</Text>
+                    <Text style={[cal.bmiVal, { color: bs.color }]}>{bmi}</Text>
+                    <Text style={[cal.bmiStatus, { color: bs.color }]}>{bs.label}</Text>
+                  </View>
+                );
+              })()}
             </View>
           )}
         </View>
@@ -2895,12 +3625,12 @@ const cal = StyleSheet.create({
   card: {
     width: "100%",
     backgroundColor: "white",
-    borderRadius: 20,
+    borderRadius: 22,
     marginTop: 10,
-    shadowColor: "#7C3AED",
+    shadowColor: "#A855F7",
     shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
     elevation: 4,
     overflow: "hidden",
   },
@@ -2910,68 +3640,210 @@ const cal = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
-  headerEmoji: { fontSize: 26 },
-  headerTitle: { fontSize: 15, fontWeight: "700", color: "#1C1028" },
-  headerSub: { fontSize: 12, color: "#9CA3AF", marginTop: 1 },
-  body: { paddingHorizontal: 16, paddingBottom: 16 },
-  toggleRow: {
-    flexDirection: "row",
-    backgroundColor: "#F3F4F6",
+  headerIcon: {
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    padding: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTitle: { fontSize: 15, fontWeight: "700", color: "#1C1028" },
+  headerSub:   { fontSize: 12, color: "#9CA3AF", marginTop: 2 },
+
+  summaryRow: {
+    flexDirection: "row",
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    gap: 8,
+  },
+  summaryChip: {
+    flex: 1,
+    backgroundColor: "#F7F8FA",
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  summaryLabel: { fontSize: 10, fontWeight: "600", color: "#9CA3AF", textTransform: "uppercase", letterSpacing: 0.3 },
+  summaryVal:   { fontSize: 16, fontWeight: "800", marginTop: 2 },
+
+  macroHighlight: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    backgroundColor: "#F9F5FF",
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E9D5FF",
+  },
+  macroHighlightTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#5B21B6",
+    marginBottom: 12,
+  },
+  macroHighlightRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  macroHighlightChip: {
+    flex: 1,
+    backgroundColor: "white",
+    borderRadius: 14,
+    padding: 12,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  macroHighlightVal:   { fontSize: 22, fontWeight: "800", letterSpacing: -0.5 },
+  macroHighlightKcal:  { fontSize: 11, color: "#9CA3AF", fontWeight: "600", marginTop: 2 },
+  macroHighlightLabel: { fontSize: 10, fontWeight: "700", color: "#374151", marginTop: 4 },
+  macroHighlightNote:  { fontSize: 9,  color: "#A78BFA", fontWeight: "600", marginTop: 1 },
+
+  body: { paddingHorizontal: 16, paddingBottom: 18 },
+
+  seg: { flexDirection: "row", backgroundColor: "#F3F4F6", borderRadius: 12, padding: 3, marginBottom: 14 },
+  segBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
+  segActive: { backgroundColor: "white", shadowColor: "#000", shadowOpacity: 0.07, shadowRadius: 4, elevation: 2 },
+  segTxt:       { fontSize: 13, color: "#9CA3AF", fontWeight: "500" },
+  segTxtActive: { color: "#7C3AED", fontWeight: "700" },
+
+  row: { flexDirection: "row", gap: 10, marginBottom: 14 },
+
+  genderBtn: { flex: 1, paddingVertical: 11, borderRadius: 12, alignItems: "center", backgroundColor: "#F3F4F6" },
+  genderF:   { backgroundColor: "#FCE7F3" },
+  genderM:   { backgroundColor: "#DBEAFE" },
+  genderTxt: { fontSize: 14, color: "#6B7280", fontWeight: "600" },
+
+  label: { fontSize: 12, fontWeight: "700", color: "#6B7280", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.3 },
+  input: {
+    backgroundColor: "#F7F8FA",
+    borderRadius: 12,
+    padding: 13,
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#1C1028",
     marginBottom: 14,
   },
-  toggleBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
-  toggleActive: { backgroundColor: "white", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 },
-  toggleTxt: { fontSize: 13, color: "#6B7280", fontWeight: "500" },
-  toggleTxtActive: { color: "#7C3AED", fontWeight: "700" },
-  row: { flexDirection: "row", gap: 10, marginBottom: 14 },
-  genderBtn: { flex: 1, paddingVertical: 11, borderRadius: 12, alignItems: "center", backgroundColor: "#F3F4F6" },
-  genderF: { backgroundColor: "#FCE7F3" },
-  genderM: { backgroundColor: "#DBEAFE" },
-  genderTxt: { fontSize: 14, color: "#6B7280", fontWeight: "600" },
-  genderFTxt: { color: "#EC4899" },
-  genderMTxt: { color: "#2563EB" },
-  label: { fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 },
-  input: {
-    backgroundColor: "#F3F4F6",
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 14,
-    marginBottom: 12,
-    color: "#1F2937",
+
+  actGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 },
+  actBtn:       { width: "47%", backgroundColor: "#F7F8FA", borderRadius: 14, padding: 10, borderWidth: 1.5, borderColor: "transparent" },
+  actBtnActive: { backgroundColor: "#EDE9FE", borderColor: "#A855F7" },
+  actEmoji:      { fontSize: 18, marginBottom: 3 },
+  actLabel:      { fontSize: 13, fontWeight: "700", color: "#374151" },
+  actLabelActive:{ color: "#7C3AED" },
+  actDesc:       { fontSize: 11, color: "#9CA3AF", marginTop: 1 },
+
+  cycleBanner: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    backgroundColor: "#FDF2F8", borderRadius: 12,
+    padding: 12, marginBottom: 14,
+    borderWidth: 1, borderColor: "#F9A8D4",
   },
-  activityGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 },
-  actBtn: { width: "47%", backgroundColor: "#F3F4F6", borderRadius: 14, padding: 10 },
-  actBtnActive: { backgroundColor: "#EDE9FE", borderWidth: 1.5, borderColor: "#A855F7" },
-  actEmoji: { fontSize: 18, marginBottom: 3 },
-  actLabel: { fontSize: 13, fontWeight: "700", color: "#374151" },
-  actLabelActive: { color: "#7C3AED" },
-  actDesc: { fontSize: 11, color: "#9CA3AF", marginTop: 1 },
-  cycleBadge: {
-    flexDirection: "row", alignItems: "center", gap: 6,
-    backgroundColor: "#ECFDF5", borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12,
+  cycleBannerTxt: { fontSize: 12, color: "#BE185D", fontWeight: "600" },
+  cycleConnected: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    backgroundColor: "#ECFDF5", borderRadius: 12,
+    padding: 12, marginBottom: 14,
+    borderWidth: 1, borderColor: "#6EE7B7",
   },
-  cycleBadgeTxt: { fontSize: 12, color: "#065F46", fontWeight: "600" },
-  cycleHint: {
-    backgroundColor: "#FDF2F8", borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12,
-  },
-  cycleHintTxt: { fontSize: 12, color: "#BE185D" },
+  cycleConnTxt: { fontSize: 12, color: "#065F46", fontWeight: "600" },
+
   calcBtn: {
-    backgroundColor: "#7C3AED", borderRadius: 16,
-    paddingVertical: 13, alignItems: "center", marginBottom: 4,
+    backgroundColor: "#7C3AED",
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: "center",
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
-  calcBtnTxt: { color: "white", fontWeight: "700", fontSize: 15 },
-  results: { gap: 10, marginTop: 14 },
-  resultCard: {
+  calcBtnTxt: { color: "white", fontWeight: "800", fontSize: 15 },
+
+  results: { gap: 10, marginTop: 16 },
+
+  phaseCard: {
     backgroundColor: "#FAFAFA", borderRadius: 14,
-    padding: 14, borderLeftWidth: 4,
+    padding: 12, borderWidth: 1.5,
   },
-  resultTitle: { fontSize: 11, fontWeight: "600", color: "#9CA3AF", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 },
-  resultVal: { fontSize: 26, fontWeight: "800", color: "#7C3AED", marginBottom: 2 },
-  resultSub: { fontSize: 12, color: "#9CA3AF" },
+  phaseTitle: { fontSize: 13, fontWeight: "700", color: "#1C1028", marginBottom: 2 },
+  phaseSub:   { fontSize: 12, color: "#6B7280", marginBottom: 4 },
+  phaseAdj:   { fontSize: 13, fontWeight: "700" },
+
+  resultRow: { flexDirection: "row", gap: 8 },
+  resultChip: {
+    flex: 1, backgroundColor: "#F7F8FA",
+    borderRadius: 14, padding: 12,
+    alignItems: "center",
+    borderTopWidth: 3,
+  },
+  chipLabel: { fontSize: 10, fontWeight: "700", color: "#9CA3AF", textTransform: "uppercase", letterSpacing: 0.3, marginBottom: 4 },
+  chipVal:   { fontSize: 20, fontWeight: "800" },
+  chipUnit:  { fontSize: 11, color: "#9CA3AF", marginTop: 1 },
+
+  bmiRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  bmiLabel:  { fontSize: 12, fontWeight: "700", color: "#6B7280" },
+  bmiVal:    { fontSize: 18, fontWeight: "800" },
+  bmiStatus: { fontSize: 12, fontWeight: "600" },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "flex-end",
+  },
+  modalSheet: {
+    backgroundColor: "white",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 24,
+    paddingBottom: 40,
+  },
+  modalHandle: {
+    width: 40, height: 4,
+    backgroundColor: "#E5E7EB",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 20,
+  },
+  modalTitle: { fontSize: 18, fontWeight: "800", color: "#1C1028", marginBottom: 6 },
+  modalSub:   { fontSize: 13, color: "#9CA3AF", marginBottom: 20 },
+  modalDateRow: { flexDirection: "row", gap: 12, marginBottom: 20 },
+  modalDateField: { flex: 1 },
+  modalDateLabel: { fontSize: 11, fontWeight: "700", color: "#6B7280", textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 },
+  modalDateInput: {
+    backgroundColor: "#F7F8FA",
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#1C1028",
+    textAlign: "center",
+  },
+  modalSaveBtn: {
+    backgroundColor: "#7C3AED",
+    borderRadius: 16,
+    paddingVertical: 15,
+    alignItems: "center",
+    marginBottom: 10,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  modalSaveTxt:   { color: "white", fontWeight: "800", fontSize: 15 },
+  modalCancelBtn: { alignItems: "center", paddingVertical: 10 },
+  modalCancelTxt: { color: "#9CA3AF", fontWeight: "600", fontSize: 14 },
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -2987,6 +3859,9 @@ export default function HabitDetails() {
   const [editingHours, setEditingHours] = useState("0");
   const [editingMinutes, setEditingMinutes] = useState("0");
   const [localScheduleDays, setLocalScheduleDays] = useState(null);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [reminderHour, setReminderHour] = useState(8);
+  const [reminderMinute, setReminderMinute] = useState(0);
 
   const handleDelete = () => {
     Alert.alert(
@@ -2999,7 +3874,10 @@ export default function HabitDetails() {
           style: "destructive",
           onPress: async () => {
             const habit = habits.find((h) => h.name === habitName);
-            if (habit) await removeHabit(habit.id ?? habit.name);
+            if (habit) {
+              await cancelHabitReminder(habit.id ?? habit.name);
+              await removeHabit(habit.id ?? habit.name);
+            }
             router.back();
           },
         },
@@ -3012,7 +3890,31 @@ export default function HabitDetails() {
 
   useEffect(() => {
     setLocalScheduleDays(savedHabit?.params?.scheduleDays || null);
+    const r = savedHabit?.params?.reminder;
+    if (r) {
+      setReminderEnabled(true);
+      setReminderHour(r.hour ?? 8);
+      setReminderMinute(r.minute ?? 0);
+    } else {
+      setReminderEnabled(false);
+    }
   }, [savedHabit]);
+
+  const saveReminder = async () => {
+    const habit = savedHabit;
+    if (!habit) return;
+    const key = habit.id ?? habitName;
+    if (reminderEnabled) {
+      await updateHabit(habit.id ?? habitName, {
+        params: { ...habit.params, reminder: { hour: reminderHour, minute: reminderMinute } },
+      });
+      await scheduleHabitReminder(key, habitName, habit.emoji || "⭐", reminderHour, reminderMinute);
+    } else {
+      const { reminder: _r, ...restParams } = habit.params || {};
+      await updateHabit(habit.id ?? habitName, { params: restParams });
+      await cancelHabitReminder(key);
+    }
+  };
 
   const formatDuration = (val) => {
     const m = parseInt(val) || 0;
@@ -3081,7 +3983,7 @@ export default function HabitDetails() {
     ["timesPerDay", "mealsPerDay", "maxCups"].includes(firstParam.key);
   const isDuration =
     firstParam &&
-    ["duration", "minutes", "hours", "distance"].includes(firstParam.key);
+    ["duration", "minutes", "hours", "distance", "steps", "pages", "laps", "maxMinutes"].includes(firstParam.key);
   const isSimple = !firstParam || (!isCountable && !isDuration);
 
   return (
@@ -3112,7 +4014,7 @@ export default function HabitDetails() {
           {editMode ? (
             <TouchableOpacity
               style={styles.saveBtn}
-              onPress={() => { setEditMode(false); setEditingParam(null); }}
+              onPress={async () => { await saveReminder(); setEditMode(false); setEditingParam(null); }}
               activeOpacity={0.8}
             >
               <Text style={styles.saveBtnTxt}>Save</Text>
@@ -3291,8 +4193,65 @@ export default function HabitDetails() {
                 )}
               </View>
             )}
+            {/* Reminder row */}
+            <View style={styles.reminderRow}>
+              <TouchableOpacity
+                style={styles.reminderLeft}
+                onPress={() => editMode && setReminderEnabled((v) => !v)}
+                activeOpacity={editMode ? 0.8 : 1}
+              >
+                <Text style={styles.reminderRowIcon}>🔔</Text>
+                <View>
+                  <Text style={styles.reminderRowTitle}>Daily Reminder</Text>
+                  <Text style={styles.reminderRowSub}>
+                    {reminderEnabled
+                      ? `${String(reminderHour).padStart(2, "0")}:${String(reminderMinute).padStart(2, "0")}`
+                      : "No reminder"}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+              <View style={[styles.toggleTrack, reminderEnabled && styles.toggleTrackOn]}>
+                <TouchableOpacity
+                  onPress={() => editMode && setReminderEnabled((v) => !v)}
+                  disabled={!editMode}
+                  activeOpacity={0.8}
+                >
+                  <View style={[styles.toggleThumb, reminderEnabled && styles.toggleThumbOn]} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {reminderEnabled && editMode && (
+              <View style={styles.timePickerInline}>
+                <View style={styles.timePickerRow}>
+                  <View style={styles.timeUnit}>
+                    <TouchableOpacity onPress={() => setReminderHour((h) => (h + 1) % 24)}>
+                      <Text style={styles.timeBtnTxt}>▲</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.timeValue}>{String(reminderHour).padStart(2, "0")}</Text>
+                    <TouchableOpacity onPress={() => setReminderHour((h) => (h - 1 + 24) % 24)}>
+                      <Text style={styles.timeBtnTxt}>▼</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.timeSep}>:</Text>
+                  <View style={styles.timeUnit}>
+                    <TouchableOpacity onPress={() => setReminderMinute((m) => (m + 5) % 60)}>
+                      <Text style={styles.timeBtnTxt}>▲</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.timeValue}>{String(reminderMinute).padStart(2, "0")}</Text>
+                    <TouchableOpacity onPress={() => setReminderMinute((m) => (m - 5 + 60) % 60)}>
+                      <Text style={styles.timeBtnTxt}>▼</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            )}
           </View>
         )}
+
+        {savedHabit && <WeeklyStatsCard habit={savedHabit} />}
+        {savedHabit && <MonthlyProgressChart habit={savedHabit} />}
+        {savedHabit && <NotesHistory habit={savedHabit} />}
 
         {savedHabit && habitName?.toLowerCase().includes("gym") && (
           <GymNotesCard habit={savedHabit} editMode={editMode} />
@@ -3319,7 +4278,7 @@ export default function HabitDetails() {
         )}
 
         {savedHabit && habitDef?.toolLink === "/tools/calorieCalculator" && (
-          <InlineCalorieCalculator />
+          <InlineCalorieCalculator habitName={habitName} />
         )}
 
         <TouchableOpacity
@@ -3530,6 +4489,86 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "flex-end",
   },
+  reminderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 14,
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#F3F4F6",
+  },
+  reminderLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  reminderRowIcon: { fontSize: 18 },
+  reminderRowTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#374151",
+  },
+  reminderRowSub: {
+    fontSize: 12,
+    color: "#9CA3AF",
+    marginTop: 1,
+  },
+  toggleTrack: {
+    width: 46,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#D1D5DB",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  toggleTrackOn: { backgroundColor: "#7C3AED" },
+  toggleThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "white",
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  toggleThumbOn: { alignSelf: "flex-end" },
+  timePickerInline: {
+    marginTop: 12,
+    backgroundColor: "#F5F3FF",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  timePickerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  timeUnit: { alignItems: "center", gap: 2 },
+  timeBtnTxt: {
+    fontSize: 14,
+    color: "#7C3AED",
+    fontWeight: "700",
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  timeValue: {
+    fontSize: 32,
+    fontWeight: "800",
+    color: "#2F3A4A",
+    minWidth: 52,
+    textAlign: "center",
+  },
+  timeSep: {
+    fontSize: 32,
+    fontWeight: "800",
+    color: "#9CA3AF",
+    marginBottom: 2,
+  },
+
   schedChip: {
     paddingHorizontal: 10,
     paddingVertical: 5,

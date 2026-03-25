@@ -73,7 +73,7 @@ export function getWorkoutAdvice(phase) {
 export function getCalorieAdjustment(phase) {
   switch (phase) {
     case "Menstrual":
-      return 0;
+      return 100;
 
     case "Follicular":
       return 0;

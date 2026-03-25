@@ -1,7 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLanguage } from "../context/LanguageContext";
 import {
   Animated,
   Dimensions,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Circle, Defs, RadialGradient, Stop, Svg } from "react-native-svg";
+import { useLanguage } from "../context/LanguageContext";
 import {
   getMoods,
   getTodayMoods,
@@ -38,14 +38,14 @@ const EMOJI_META = [
 ];
 
 function getEmojiMeta(emojiChar) {
-  return EMOJI_META.find((x) => x.emoji === emojiChar) || { score: 3, type: "neu" };
+  return (
+    EMOJI_META.find((x) => x.emoji === emojiChar) || { score: 3, type: "neu" }
+  );
 }
 
 // ─── Mood states ──────────────────────────────────────────────
 const MOODS = {
   radiant: {
-    label: "Radiant",
-    subtitle: "You're absolutely glowing today ✨",
     emoji: "🤩",
     orb: ["#FFF176", "#FFAB40", "#FF6D00"],
     ring: "rgba(255,171,64,0.45)",
@@ -54,8 +54,6 @@ const MOODS = {
     bg2: "#2E1500",
   },
   blissful: {
-    label: "Blissful",
-    subtitle: "Positivity is your superpower 🌸",
     emoji: "😊",
     orb: ["#B9F6CA", "#69F0AE", "#00C853"],
     ring: "rgba(105,240,174,0.4)",
@@ -64,8 +62,6 @@ const MOODS = {
     bg2: "#002814",
   },
   loved: {
-    label: "Loved",
-    subtitle: "Warmth fills your heart today 💕",
     emoji: "🥰",
     orb: ["#FCE4EC", "#F48FB1", "#E91E8C"],
     ring: "rgba(244,143,177,0.45)",
@@ -74,8 +70,6 @@ const MOODS = {
     bg2: "#2A001C",
   },
   peaceful: {
-    label: "Peaceful",
-    subtitle: "Balanced and in harmony 🌊",
     emoji: "😌",
     orb: ["#E3F2FD", "#90CAF9", "#1E88E5"],
     ring: "rgba(144,202,249,0.4)",
@@ -84,8 +78,6 @@ const MOODS = {
     bg2: "#001830",
   },
   neutral: {
-    label: "Neutral",
-    subtitle: "Taking it one step at a time 🌿",
     emoji: "🌙",
     orb: ["#EDE7F6", "#B39DDB", "#673AB7"],
     ring: "rgba(179,157,219,0.4)",
@@ -94,8 +86,6 @@ const MOODS = {
     bg2: "#1A1035",
   },
   melancholy: {
-    label: "Melancholy",
-    subtitle: "It's okay to feel a little blue 💙",
     emoji: "😔",
     orb: ["#BBDEFB", "#64B5F6", "#1565C0"],
     ring: "rgba(100,181,246,0.4)",
@@ -104,8 +94,6 @@ const MOODS = {
     bg2: "#001228",
   },
   stormy: {
-    label: "Stormy",
-    subtitle: "Storms pass. You're stronger than this ⚡",
     emoji: "😫",
     orb: ["#D1C4E9", "#9575CD", "#4527A0"],
     ring: "rgba(149,117,205,0.4)",
@@ -115,111 +103,55 @@ const MOODS = {
   },
 };
 
-// ─── Insight pools ────────────────────────────────────────────
+// ─── Insight pools (translation keys) ────────────────────────
 const MOOD_MESSAGES = {
-  radiant: [
-    "Your energy is at its peak. This is the perfect moment to tackle something you've been putting off.",
-    "High-energy days are rare — use this one to build habits that will last even on harder days.",
-    "You're radiating positivity. The people around you can feel it too.",
-  ],
-  blissful: [
-    "Positive moods boost creativity and problem-solving. Make the most of this headspace.",
-    "You're in a great flow. Set one new intention before the day ends.",
-    "Happiness isn't luck — it's built by moments like this one. Keep logging.",
-  ],
-  loved: [
-    "When we feel connected and loved, our stress hormones drop significantly. Carry this warmth.",
-    "This is a great day to reach out to someone you care about — your warmth is contagious.",
-    "A full heart is your superpower today. Let it guide your actions.",
-  ],
-  peaceful: [
-    "Calm, focused states are ideal for deep work. Try a 25-minute focus session today.",
-    "Your balanced energy is a strength. Use it to build consistency, not intensity.",
-    "Peace isn't the absence of problems — it's the ability to stay steady despite them. You're there.",
-  ],
-  neutral: [
-    "Neutral days are actually powerful — your mind is clear and unbiased. Great time to plan or decide.",
-    "No strong mood yet? Try one small win — even a 5-minute walk can shift your energy.",
-    "Being neutral means you're ready to be shaped by your next action. Make it a good one.",
-  ],
-  melancholy: [
-    "Low moods are information, not permanent states. Be gentle with yourself today.",
-    "On hard days, aim for just 1% — one glass of water, one deep breath, one kind thought.",
-    "You logged how you feel, and that takes courage. Awareness is always the first step forward.",
-  ],
-  stormy: [
-    "Intense emotions are temporary. Most moods shift within 90 minutes if you don't feed them.",
-    "On stormy days, say no to extra commitments. Your only job right now is to get through it with care.",
-    "Even the roughest storms pass. You've made it through hard days before — you'll make it through this one.",
-  ],
+  radiant:    ["mood_msg_radiant_0",    "mood_msg_radiant_1",    "mood_msg_radiant_2"],
+  blissful:   ["mood_msg_blissful_0",   "mood_msg_blissful_1",   "mood_msg_blissful_2"],
+  loved:      ["mood_msg_loved_0",      "mood_msg_loved_1",      "mood_msg_loved_2"],
+  peaceful:   ["mood_msg_peaceful_0",   "mood_msg_peaceful_1",   "mood_msg_peaceful_2"],
+  neutral:    ["mood_msg_neutral_0",    "mood_msg_neutral_1",    "mood_msg_neutral_2"],
+  melancholy: ["mood_msg_melancholy_0", "mood_msg_melancholy_1", "mood_msg_melancholy_2"],
+  stormy:     ["mood_msg_stormy_0",     "mood_msg_stormy_1",     "mood_msg_stormy_2"],
 };
 
 const ENERGY_TIPS = {
-  radiant: {
-    icon: "🚀",
-    tip: "Channel this energy into a habit you want to build. High moods make new routines stick.",
-  },
-  blissful: {
-    icon: "🌸",
-    tip: "Spend 10 minutes on something creative today — your mind is primed for it.",
-  },
-  loved: {
-    icon: "💕",
-    tip: "Send a short message to someone you appreciate. It takes 30 seconds and means the world.",
-  },
-  peaceful: {
-    icon: "🧘",
-    tip: "This is the ideal state for meditation or journaling. Even 5 minutes will feel great.",
-  },
-  neutral: {
-    icon: "⚡",
-    tip: "Pick one habit from your list and do just the first step. Momentum starts small.",
-  },
-  melancholy: {
-    icon: "🌱",
-    tip: "Step outside for 5 minutes. Natural light and movement are proven mood-lifters.",
-  },
-  stormy: {
-    icon: "🛡️",
-    tip: "Box breathing: inhale 4s, hold 4s, exhale 4s, hold 4s. Repeat 3 times. It works.",
-  },
+  radiant:    { icon: "🚀", key: "mood_tip_radiant" },
+  blissful:   { icon: "🌸", key: "mood_tip_blissful" },
+  loved:      { icon: "💕", key: "mood_tip_loved" },
+  peaceful:   { icon: "🧘", key: "mood_tip_peaceful" },
+  neutral:    { icon: "⚡", key: "mood_tip_neutral" },
+  melancholy: { icon: "🌱", key: "mood_tip_melancholy" },
+  stormy:     { icon: "🛡️", key: "mood_tip_stormy" },
 };
 
 function computeInsights(entries, moodKey, weekData, t) {
   const cards = [];
   const total = entries.length;
   const pool = MOOD_MESSAGES[moodKey] || MOOD_MESSAGES.neutral;
-  const pick = total % pool.length; // stable pick based on entry count
+  const pick = total % pool.length;
 
   // Card 1 — Mood aura message
   cards.push({
     icon: "✦",
     title: t("mood_today_aura"),
-    text:
-      total === 0
-        ? t("mood_first_prompt")
-        : pool[pick],
+    text: total === 0 ? t("mood_first_prompt") : t(pool[pick]),
     colors: ["#6D28D9", "#9333EA", "#C084FC"],
   });
 
-  // Card 2 — Data pattern (only when enough entries)
+  // Card 2 — Data pattern
   if (total >= 2) {
     const scores = entries.map((e) => e.value || getEmojiMeta(e.emoji).score);
     const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-    const pos = entries.filter(
-      (e) => getEmojiMeta(e.emoji).type === "pos",
-    ).length;
-    const neg = entries.filter(
-      (e) => getEmojiMeta(e.emoji).type === "neg",
-    ).length;
+    const pos = entries.filter((e) => getEmojiMeta(e.emoji).type === "pos").length;
+    const neg = entries.filter((e) => getEmojiMeta(e.emoji).type === "neg").length;
     const pct = Math.round((pos / total) * 100);
     let patternText = "";
     if (pct >= 70)
-      patternText = `${pct}% of your moods today are positive (avg ${avg.toFixed(1)}/5). You're having a genuinely good day.`;
+      patternText = t("mood_pattern_pos", { pct, avg: avg.toFixed(1) });
     else if (neg / total >= 0.6)
-      patternText = `${Math.round((neg / total) * 100)}% of your moods today lean negative. That's valid — acknowledge it, then choose one small act of self-care.`;
+      patternText = t("mood_pattern_neg", { negPct: Math.round((neg / total) * 100), avg: avg.toFixed(1) });
     else
-      patternText = `You've logged ${total} moods with an average of ${avg.toFixed(1)}/5. A mixed day shows emotional awareness — that's a real skill.`;
+      patternText = t("mood_pattern_mixed", { total, avg: avg.toFixed(1) });
     cards.push({
       icon: "📊",
       title: t("mood_pattern"),
@@ -230,21 +162,17 @@ function computeInsights(entries, moodKey, weekData, t) {
 
   // Card 3 — Weekly streak
   const weekDates = Object.keys(weekData);
-  const activeDays = weekDates.filter(
-    (d) => weekData[d] && weekData[d].count > 0,
-  ).length;
+  const activeDays = weekDates.filter((d) => weekData[d] && weekData[d].count > 0).length;
   if (activeDays >= 2) {
     const allScores = weekDates.flatMap((d) =>
-      (weekData[d] ? weekData[d].moods : []).map(
-        (em) => getEmojiMeta(em).score,
-      ),
+      (weekData[d] ? weekData[d].moods : []).map((em) => getEmojiMeta(em).score),
     );
     const weekAvg = allScores.length
       ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(1)
       : null;
     const streakText = weekAvg
-      ? `You've tracked your mood on ${activeDays} day${activeDays > 1 ? "s" : ""} this week with a weekly avg of ${weekAvg}/5. Consistency like this reveals patterns you can't see day-by-day.`
-      : `You've been tracking for ${activeDays} days this week. Keep going — trends only appear over time.`;
+      ? t("mood_streak_active", { days: activeDays, avg: weekAvg })
+      : t("mood_streak_basic", { days: activeDays });
     cards.push({
       icon: "📅",
       title: t("mood_weekly_rhythm"),
@@ -253,12 +181,12 @@ function computeInsights(entries, moodKey, weekData, t) {
     });
   }
 
-  // Card 4 — Actionable tip (always)
+  // Card 4 — Actionable tip
   const tip = ENERGY_TIPS[moodKey] || ENERGY_TIPS.neutral;
   cards.push({
     icon: tip.icon,
     title: t("mood_today_action"),
-    text: tip.tip,
+    text: t(tip.key),
     colors: ["#4A1D96", "#7C3AED", "#A78BFA"],
   });
 
@@ -433,7 +361,6 @@ function MoodOrb({ moodKey, topEmoji }) {
 }
 
 // ─── Main screen ──────────────────────────────────────────────
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function getLast7() {
   return Array.from({ length: 7 }, (_, i) => {
@@ -445,7 +372,7 @@ function getLast7() {
 
 export default function MoodInsights() {
   const insets = useSafeAreaInsets();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [todayEntries, setTodayEntries] = useState([]);
   const [weekData, setWeekData] = useState({});
 
@@ -508,18 +435,27 @@ export default function MoodInsights() {
     load();
   };
 
-  const dateLabel = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
+  const dateLabel = (() => {
+    const s = new Date().toLocaleDateString(language, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    });
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  })();
 
   // Pill width: 5 per row, gap 10, page padding 16*2
   const pillW = Math.floor((SW - 32 - 10 * 4) / 5);
 
   return (
+    <LinearGradient
+      colors={["#EDE9FE", "#F3E8FF", "#FCE7F3", "#FFF1F5"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.gradientBg}
+    >
     <ScrollView
-      style={[styles.scroll]}
+      style={styles.scroll}
       contentContainerStyle={[
         styles.content,
         { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 110 },
@@ -532,7 +468,9 @@ export default function MoodInsights() {
           <Text style={styles.backArrow}>‹</Text>
         </Pressable>
         <View style={styles.planetBadge}>
-          <Text style={styles.planetBadgeTxt}>🪐 {t("mood_universe_title")}</Text>
+          <Text style={styles.planetBadgeTxt}>
+            🪐 {t("mood_universe_title")}
+          </Text>
         </View>
         <View style={{ width: 40 }} />
       </View>
@@ -571,24 +509,24 @@ export default function MoodInsights() {
         <MoodOrb moodKey={moodKey} topEmoji={topEmoji} />
 
         {/* Mood text */}
-        <Text style={styles.moodLabel}>{mood.label}</Text>
-        <Text style={styles.moodSubtitle}>{mood.subtitle}</Text>
+        <Text style={styles.moodLabel}>{t("mood_label_" + moodKey)}</Text>
+        <Text style={styles.moodSubtitle}>{t("mood_subtitle_" + moodKey)}</Text>
 
         {/* Stats pills */}
         <View style={styles.statsRow}>
           <View style={styles.statPill}>
             <Text style={styles.statVal}>{todayEntries.length}</Text>
-            <Text style={styles.statKey}>Entries</Text>
+            <Text style={styles.statKey}>{t("mood_stat_entries")}</Text>
           </View>
           <View style={styles.statPill}>
             <Text style={styles.statVal}>{avgScore || "—"}</Text>
-            <Text style={styles.statKey}>Avg</Text>
+            <Text style={styles.statKey}>{t("mood_stat_avg")}</Text>
           </View>
           <View style={styles.statPill}>
             <Text style={[styles.statVal, { fontSize: 22 }]}>
               {topEmoji || "—"}
             </Text>
-            <Text style={styles.statKey}>Top</Text>
+            <Text style={styles.statKey}>{t("mood_stat_top")}</Text>
           </View>
         </View>
       </View>
@@ -631,14 +569,16 @@ export default function MoodInsights() {
                   <Text style={styles.badgeTxt}>{count}</Text>
                 </View>
               )}
-              {active && <Text style={styles.pillHint}>{t("mood_hold_to_undo")}</Text>}
+              {active && (
+                <Text style={styles.pillHint}>{t("mood_hold_to_undo")}</Text>
+              )}
             </Pressable>
           );
         })}
       </View>
 
       {/* ── Week Strip ── */}
-      <Text style={styles.sectionTitle}>This week</Text>
+      <Text style={styles.sectionTitle}>{t("mood_this_week")}</Text>
       <View style={styles.weekCard}>
         {last7.map((dateStr) => {
           const dayData = weekData[dateStr];
@@ -646,7 +586,7 @@ export default function MoodInsights() {
           const dom = getDominantEmoji(emojis);
           const isToday = dateStr === todayStr;
           const d = new Date(dateStr + "T00:00:00");
-          const dayName = DAYS[d.getDay()];
+          const dayName = d.toLocaleDateString(language, { weekday: "short" });
           const dayNum = d.getDate();
           const type = dom ? getEmojiMeta(dom).type : null;
           const dotColor =
@@ -701,12 +641,14 @@ export default function MoodInsights() {
         </LinearGradient>
       ))}
     </ScrollView>
+    </LinearGradient>
   );
 }
 
 // ─── Styles ───────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  scroll: { flex: 1, backgroundColor: "#F5F0FF" },
+  gradientBg: { flex: 1 },
+  scroll: { flex: 1, backgroundColor: "transparent" },
   content: { paddingHorizontal: 16, gap: 14 },
 
   // ── Top nav row

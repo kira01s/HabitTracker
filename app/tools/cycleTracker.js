@@ -5,6 +5,8 @@ import { useRouter } from "expo-router";
 import { useLanguage } from "../../context/LanguageContext";
 import { useEffect, useRef, useState } from "react";
 import {
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -108,6 +110,7 @@ export default function CycleTracker() {
 
   return (
     <LinearGradient colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]} style={styles.gradient}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* Back button */}
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
@@ -259,6 +262,7 @@ export default function CycleTracker() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
     </LinearGradient>
   );
 }

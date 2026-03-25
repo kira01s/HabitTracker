@@ -3,6 +3,8 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -103,6 +105,10 @@ export default function Auth() {
   };
 
   return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
     <LinearGradient
       colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
       style={styles.container}
@@ -194,6 +200,7 @@ export default function Auth() {
         </TouchableOpacity>
       </Animated.View>
     </LinearGradient>
+    </KeyboardAvoidingView>
   );
 }
 

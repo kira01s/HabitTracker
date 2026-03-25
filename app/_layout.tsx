@@ -11,11 +11,13 @@ import { StatusBar } from "expo-status-bar";
 import { AuthProvider } from "../context/authcontext";
 import { HabitProvider } from "../context/HabitContext";
 import { LanguageProvider } from "../context/LanguageContext";
+import { AppThemeProvider } from "../context/ThemeContext";
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
 
   return (
+    <AppThemeProvider>
     <LanguageProvider>
       <AuthProvider>
         <HabitProvider>
@@ -36,6 +38,7 @@ export default function RootLayout() {
               <Stack.Screen name="createHabit" />
               <Stack.Screen name="habitSetup" />
               <Stack.Screen name="habitDetails" />
+              <Stack.Screen name="journal" />
 
               {/* Tools */}
               <Stack.Screen name="tools/waterCalculator" />
@@ -51,5 +54,6 @@ export default function RootLayout() {
         </HabitProvider>
       </AuthProvider>
     </LanguageProvider>
+    </AppThemeProvider>
   );
 }

@@ -56,6 +56,13 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const deleteAccount = async () => {
+    // Wipes everything — language is kept so the app doesn't feel broken.
+    await clearUserData(false);
+    try { resetCallbackRef.current?.(); } catch (_) {}
+    setUser(null);
+  };
+
   const registerResetCallback = (fn) => {
     resetCallbackRef.current = typeof fn === "function" ? fn : null;
   };
@@ -63,7 +70,7 @@ export function AuthProvider({ children }) {
   if (!loaded) return null;
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, registerResetCallback }}>
+    <AuthContext.Provider value={{ user, login, logout, deleteAccount, registerResetCallback }}>
       {children}
     </AuthContext.Provider>
   );

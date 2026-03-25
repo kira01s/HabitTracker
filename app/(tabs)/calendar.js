@@ -14,6 +14,7 @@ import {
 
 import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { useTheme } from "../../context/ThemeContext";
 import { getMoodInfo, getPhaseAdvice } from "../../utils/cycleCalculations";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -55,6 +56,7 @@ function getCycleDayInfo(date, cycleStartDate, menstrualDays = 5) {
 export default function Calendar() {
   const { habits } = useHabits();
   const { t } = useLanguage();
+  const { isDark, theme } = useTheme();
   const MONTH_NAMES = t("months");
   const DAY_LABELS = t("cal_day_labels");
   const [calendarLog, setCalendarLog] = useState({});
@@ -204,26 +206,29 @@ export default function Calendar() {
   const totalTracked = allDone + partial + missed || 1;
   const completionRate = Math.round((allDone / totalTracked) * 100);
 
+  const cardBg = isDark ? theme.card : "rgba(255,255,255,0.96)";
+  const cardShadow = isDark ? theme.cardShadow : "#6D28D9";
+
   return (
-    <LinearGradient colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]} style={styles.container}>
+    <LinearGradient colors={isDark ? [theme.bg, theme.bg2, theme.bg3] : ["#E9D5FF", "#FBCFE8", "#FEF3C7"]} style={styles.container}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
 
         {/* ── Page title ── */}
         <View style={styles.pageHeader}>
-          <Text style={styles.pageTitle}>{t("cal_title")}</Text>
+          <Text style={[styles.pageTitle, { color: theme.text }]}>{t("cal_title")}</Text>
           <Text style={styles.pageSubtitle}>{t("cal_subtitle")}</Text>
         </View>
 
         {/* ── Calendar card ── */}
-        <View style={styles.calCard}>
+        <View style={[styles.calCard, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
           {/* Month navigation */}
           <View style={styles.monthNav}>
             <TouchableOpacity onPress={prevMonth} style={styles.navBtn} activeOpacity={0.7}>
               <Text style={styles.navArrow}>‹</Text>
             </TouchableOpacity>
             <View style={styles.monthTitleWrap}>
-              <Text style={styles.monthTitle}>{MONTH_NAMES[month]}</Text>
-              <Text style={styles.yearTxt}>{year}</Text>
+              <Text style={[styles.monthTitle, { color: theme.text }]}>{MONTH_NAMES[month]}</Text>
+              <Text style={[styles.yearTxt, { color: theme.textMuted }]}>{year}</Text>
             </View>
             <TouchableOpacity onPress={nextMonth} style={styles.navBtn} activeOpacity={0.7}>
               <Text style={styles.navArrow}>›</Text>
@@ -233,7 +238,7 @@ export default function Calendar() {
           {/* Weekday labels */}
           <View style={styles.weekRow}>
             {DAY_LABELS.map((d, i) => (
-              <Text key={i} style={[styles.weekLabel, { width: CELL_SIZE }]}>{d}</Text>
+              <Text key={i} style={[styles.weekLabel, { width: CELL_SIZE, color: theme.textMuted }]}>{d}</Text>
             ))}
           </View>
 
@@ -255,6 +260,12 @@ export default function Calendar() {
               const isSel = selectedDay === day;
               const cycleInfo = getCycleDayInfo(new Date(year, month, day), cycleStartDate, menstrualDays);
 
+              const cellBgColor = status === "future"
+                ? (isDark ? "#1A1030" : "#F5F5F5")
+                : status === "empty"
+                  ? (isDark ? "#2D1F4A" : "#DDD6FE")
+                  : STATUS_COLOR[status];
+
               return (
                 <TouchableOpacity
                   key={day}
@@ -265,7 +276,7 @@ export default function Calendar() {
                     <View
                       style={[
                         styles.dayCell,
-                        { backgroundColor: STATUS_COLOR[status] },
+                        { backgroundColor: cellBgColor },
                         isToday && styles.todayRing,
                         isSel && styles.selectedRing,
                       ]}
@@ -273,6 +284,7 @@ export default function Calendar() {
                       <Text
                         style={[
                           styles.dayNum,
+                          { color: theme.textMuted },
                           status === "done" && styles.dayNumDone,
                           status === "partial" && styles.dayNumPartial,
                           isToday && styles.dayNumToday,
@@ -297,10 +309,10 @@ export default function Calendar() {
         {/* ── Cycle tracker card (females only) ── */}
         {isFemale && (!cycleStartDate ? (
           /* No cycle logged yet */
-          <View style={styles.cycleCard}>
+          <View style={[styles.cycleCard, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
             <Text style={styles.cycleCardBigEmoji}>🌸</Text>
-            <Text style={styles.cycleCardTitle}>{t("cycle_track_title")}</Text>
-            <Text style={styles.cycleCardDesc}>{t("cycle_track_desc")}</Text>
+            <Text style={[styles.cycleCardTitle, { color: theme.text }]}>{t("cycle_track_title")}</Text>
+            <Text style={[styles.cycleCardDesc, { color: theme.textSub }]}>{t("cycle_track_desc")}</Text>
             <TouchableOpacity style={styles.cycleCardBtn} onPress={logPeriodStart} activeOpacity={0.8}>
               <Text style={styles.cycleCardBtnTxt}>{t("cycle_period_start_btn")}</Text>
             </TouchableOpacity>
@@ -308,12 +320,12 @@ export default function Calendar() {
 
         ) : isOverdue ? (
           /* Cycle overdue — period expected but not logged */
-          <View style={[styles.cycleCard, styles.cycleCardOverdue]}>
+          <View style={[styles.cycleCard, styles.cycleCardOverdue, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
             <View style={styles.cycleOverdueRow}>
               <Text style={styles.cycleOverdueEmoji}>🕐</Text>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cycleOverdueTitle}>{t("cycle_period_expected")}</Text>
-                <Text style={styles.cycleOverdueSub}>
+                <Text style={[styles.cycleOverdueTitle, { color: theme.text }]}>{t("cycle_period_expected")}</Text>
+                <Text style={[styles.cycleOverdueSub, { color: theme.textSub }]}>
                   {t("cycle_overdue_msg").replace("{{n}}", daysOverdue)}
                 </Text>
               </View>
@@ -330,15 +342,15 @@ export default function Calendar() {
 
         ) : todayCycleInfo ? (
           /* Cycle active — show phase info */
-          <View style={[styles.cycleCard, { borderTopColor: todayCycleInfo.color, borderTopWidth: 4 }]}>
+          <View style={[styles.cycleCard, { backgroundColor: cardBg, shadowColor: cardShadow, borderTopColor: todayCycleInfo.color, borderTopWidth: 4 }]}>
             {/* Phase header */}
             <View style={styles.cyclePhaseRow}>
               <View style={[styles.cyclePhaseIcon, { backgroundColor: todayCycleInfo.color + "30" }]}>
                 <Text style={styles.cyclePhaseEmoji}>{todayCycleInfo.emoji}</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cyclePhaseName}>{t("phase_" + todayCycleInfo.phase.toLowerCase())} {t("cycle_phase_suffix")}</Text>
-                <Text style={styles.cyclePhaseDay}>
+                <Text style={[styles.cyclePhaseName, { color: theme.text }]}>{t("phase_" + todayCycleInfo.phase.toLowerCase())} {t("cycle_phase_suffix")}</Text>
+                <Text style={[styles.cyclePhaseDay, { color: theme.textSub }]}>
                   {t("cycle_phase_day").replace("{{n}}", todayCycleInfo.dayInCycle)}
                   {daysUntilNextPeriod && todayCycleInfo.phase !== "Menstrual"
                     ? `  ·  ${t("cycle_next_period").replace("{{n}}", daysUntilNextPeriod)}`
@@ -361,7 +373,7 @@ export default function Calendar() {
             </View>
 
             {/* Phase advice */}
-            <Text style={styles.cycleAdvice}>{getPhaseAdvice(todayCycleInfo.phase)}</Text>
+            <Text style={[styles.cycleAdvice, { color: theme.textSub }]}>{getPhaseAdvice(todayCycleInfo.phase)}</Text>
 
             <View style={styles.cycleDivider} />
 
@@ -388,8 +400,8 @@ export default function Calendar() {
 
         {/* ── Selected day detail ── */}
         {selectedDay && (
-          <View style={styles.detailCard}>
-            <Text style={styles.detailDate}>
+          <View style={[styles.detailCard, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
+            <Text style={[styles.detailDate, { color: theme.text }]}>
               {new Date(year, month, selectedDay).toLocaleDateString("en", {
                 weekday: "long", month: "long", day: "numeric",
               })}
@@ -397,16 +409,8 @@ export default function Calendar() {
 
             {selectedEntry && selectedEntry.total > 0 ? (
               <View style={styles.detailHabitRow}>
-                <View
-                  style={[
-                    styles.detailStatusDot,
-                    {
-                      backgroundColor:
-                        selectedEntry.done >= selectedEntry.total ? "#22C55E" : "#FCD34D",
-                    },
-                  ]}
-                />
-                <Text style={styles.detailTxt}>
+                <View style={[styles.detailStatusDot, { backgroundColor: selectedEntry.done >= selectedEntry.total ? "#22C55E" : "#FCD34D" }]} />
+                <Text style={[styles.detailTxt, { color: theme.textSub }]}>
                   {selectedEntry.done} {t("cal_habits_done_of")} {selectedEntry.total} {t("habit_singular")} {t("cal_habits_completed")}
                 </Text>
                 {selectedEntry.done >= selectedEntry.total && (
@@ -414,28 +418,23 @@ export default function Calendar() {
                 )}
               </View>
             ) : (
-              <Text style={styles.detailEmpty}>{t("cal_no_habits_day")}</Text>
+              <Text style={[styles.detailEmpty, { color: theme.textMuted }]}>{t("cal_no_habits_day")}</Text>
             )}
 
             {selectedCycleInfo && (
-              <View
-                style={[
-                  styles.detailCycleBox,
-                  { backgroundColor: selectedCycleInfo.color + "28" },
-                ]}
-              >
+              <View style={[styles.detailCycleBox, { backgroundColor: selectedCycleInfo.color + "28" }]}>
                 <View style={styles.detailCycleTop}>
                   <Text style={styles.detailCycleEmoji}>{selectedCycleInfo.emoji}</Text>
                   <View>
-                    <Text style={styles.detailCyclePhase}>
+                    <Text style={[styles.detailCyclePhase, { color: theme.text }]}>
                       {t("phase_" + selectedCycleInfo.phase.toLowerCase())} {t("cycle_phase_suffix")}
                     </Text>
-                    <Text style={styles.detailCycleDay}>
+                    <Text style={[styles.detailCycleDay, { color: theme.textSub }]}>
                       {t("cal_day_of_cycle").replace("{{n}}", selectedCycleInfo.dayInCycle)}
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.detailCycleMood}>
+                <Text style={[styles.detailCycleMood, { color: theme.textSub }]}>
                   {getMoodInfo(selectedCycleInfo.phase).mood}
                 </Text>
               </View>
@@ -444,7 +443,7 @@ export default function Calendar() {
         )}
 
         {/* ── Legend ── */}
-        <View style={styles.legendCard}>
+        <View style={[styles.legendCard, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
           <Text style={styles.legendTitle}>{t("legend_title")}</Text>
           <View style={styles.legendRow}>
             {[
@@ -454,7 +453,7 @@ export default function Calendar() {
             ].map(({ color, label }) => (
               <View key={label} style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: color }]} />
-                <Text style={styles.legendLabel}>{label}</Text>
+                <Text style={[styles.legendLabel, { color: theme.textSub }]}>{label}</Text>
               </View>
             ))}
           </View>
@@ -467,7 +466,7 @@ export default function Calendar() {
                 {Object.entries(PHASE_CONFIG).map(([phase, cfg]) => (
                   <View key={phase} style={styles.legendItem}>
                     <View style={[styles.legendDot, { backgroundColor: cfg.color }]} />
-                    <Text style={styles.legendLabel}>{t("phase_" + phase.toLowerCase())}</Text>
+                    <Text style={[styles.legendLabel, { color: theme.textSub }]}>{t("phase_" + phase.toLowerCase())}</Text>
                   </View>
                 ))}
               </View>
@@ -476,11 +475,11 @@ export default function Calendar() {
         </View>
 
         {/* ── Month summary ── */}
-        <View style={styles.summaryCard}>
+        <View style={[styles.summaryCard, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
           <Text style={styles.summaryTitle}>{t("cal_this_month")}</Text>
 
           <View style={styles.progressBarRow}>
-            <View style={styles.progressBarBg}>
+            <View style={[styles.progressBarBg, { backgroundColor: theme.border }]}>
               <View
                 style={[
                   styles.progressBarFill,
@@ -496,21 +495,21 @@ export default function Calendar() {
               <View style={[styles.summaryBubble, { backgroundColor: "#DCFCE7" }]}>
                 <Text style={[styles.summaryNum, { color: "#16A34A" }]}>{allDone}</Text>
               </View>
-              <Text style={styles.summaryLbl}>{t("cal_perfect_days")}</Text>
+              <Text style={[styles.summaryLbl, { color: theme.textMuted }]}>{t("cal_perfect_days")}</Text>
             </View>
-            <View style={styles.summaryDiv} />
+            <View style={[styles.summaryDiv, { backgroundColor: theme.border }]} />
             <View style={styles.summaryItem}>
-              <View style={[styles.summaryBubble, { backgroundColor: "#FEF9C3" }]}>
+              <View style={[styles.summaryBubble, { backgroundColor: isDark ? "#3B2800" : "#FEF9C3" }]}>
                 <Text style={[styles.summaryNum, { color: "#CA8A04" }]}>{partial}</Text>
               </View>
-              <Text style={styles.summaryLbl}>{t("cal_partial_days")}</Text>
+              <Text style={[styles.summaryLbl, { color: theme.textMuted }]}>{t("cal_partial_days")}</Text>
             </View>
-            <View style={styles.summaryDiv} />
+            <View style={[styles.summaryDiv, { backgroundColor: theme.border }]} />
             <View style={styles.summaryItem}>
-              <View style={[styles.summaryBubble, { backgroundColor: "#FEE2E2" }]}>
+              <View style={[styles.summaryBubble, { backgroundColor: isDark ? "#2D0A0A" : "#FEE2E2" }]}>
                 <Text style={[styles.summaryNum, { color: "#DC2626" }]}>{missed}</Text>
               </View>
-              <Text style={styles.summaryLbl}>{t("cal_missed_days")}</Text>
+              <Text style={[styles.summaryLbl, { color: theme.textMuted }]}>{t("cal_missed_days")}</Text>
             </View>
           </View>
         </View>

@@ -77,8 +77,20 @@ export const HabitProvider = ({ children }) => {
     } catch (_) {}
   };
 
+  const logHabitCompletion = async (habitKey, date) => {
+    try {
+      const logKey = `habit_log_${habitKey}`;
+      const raw = await AsyncStorage.getItem(logKey);
+      const log = raw ? JSON.parse(raw) : [];
+      if (!log.includes(date)) {
+        await AsyncStorage.setItem(logKey, JSON.stringify([...log, date].slice(-60)));
+      }
+    } catch (_) {}
+  };
+
   const completeHabit = async (id) => {
     const today = new Date().toDateString();
+    const habitToLog = habits.find((h, index) => matchHabit(h, index, id));
     const nextHabits = habits.map((h, index) => {
       if (!matchHabit(h, index, id)) return h;
       if (h.lastCompletedDate === today) return h;
@@ -91,6 +103,9 @@ export const HabitProvider = ({ children }) => {
     });
     await saveHabits(nextHabits);
     await updateCalendarLog(nextHabits, today);
+    if (habitToLog && habitToLog.lastCompletedDate !== today) {
+      await logHabitCompletion(habitToLog.id ?? habitToLog.name, today);
+    }
   };
 
   const importHabits = async (newHabits) => {
@@ -129,14 +144,34 @@ export const HabitProvider = ({ children }) => {
     }
   };
 
+  const removeCigarette = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      const currentCount = h.cigarettesDate === today ? h.cigarettesToday || 0 : 0;
+      const newCount = Math.max(currentCount - 1, 0);
+      return { ...h, cigarettesToday: newCount, cigarettesDate: today };
+    });
+    await saveHabits(nextHabits);
+    const updatedHabit = nextHabits.find((h, index) => matchHabit(h, index, id));
+    if (updatedHabit) {
+      const existingRaw = await AsyncStorage.getItem("smokingData");
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      existing[today] = updatedHabit.cigarettesToday;
+      await AsyncStorage.setItem("smokingData", JSON.stringify(existing));
+    }
+  };
+
   const addWaterCup = async (id, amount = 250) => {
     const today = new Date().toDateString();
+    let completedWaterKey = null;
     const nextHabits = habits.map((h, index) => {
       if (!matchHabit(h, index, id)) return h;
       const currentMl = h.waterDate === today ? h.waterTodayMl || 0 : 0;
       const newMl = currentMl + amount;
       const goal = parseInt(h.params?.dailyGoal || 2000);
       const shouldComplete = newMl >= goal && h.lastCompletedDate !== today;
+      if (shouldComplete) completedWaterKey = h.id ?? h.name;
       return {
         ...h,
         waterTodayMl: newMl,
@@ -152,6 +187,8 @@ export const HabitProvider = ({ children }) => {
     });
     await saveHabits(nextHabits);
     await updateCalendarLog(nextHabits, today);
+
+    if (completedWaterKey) await logHabitCompletion(completedWaterKey, today);
 
     // Sincronizează și waterData pentru WaterTracker din habitDetails
     const updatedHabit = nextHabits.find((h, index) => matchHabit(h, index, id));
@@ -173,12 +210,14 @@ export const HabitProvider = ({ children }) => {
 
   const addHabitCount = async (id) => {
     const today = new Date().toDateString();
+    let completedKey = null;
     const nextHabits = habits.map((h, index) => {
       if (!matchHabit(h, index, id)) return h;
       const currentCount = h.countDate === today ? h.countToday || 0 : 0;
       const newCount     = currentCount + 1;
       const goal         = parseInt(h.params?.countGoal || 0);
       const shouldComplete = goal > 0 && newCount >= goal && h.lastCompletedDate !== today;
+      if (shouldComplete) completedKey = h.id ?? h.name;
       return {
         ...h,
         countToday: newCount,
@@ -192,6 +231,7 @@ export const HabitProvider = ({ children }) => {
     });
     await saveHabits(nextHabits);
     await updateCalendarLog(nextHabits, today);
+    if (completedKey) await logHabitCompletion(completedKey, today);
   };
 
   const uncompleteHabit = async (id) => {
@@ -222,6 +262,7 @@ export const HabitProvider = ({ children }) => {
         importHabits,
         updateHabit,
         addCigarette,
+        removeCigarette,
         addWaterCup,
         addHabitCount,
         removeHabit,

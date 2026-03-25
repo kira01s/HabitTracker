@@ -2,6 +2,7 @@ export const habits = [
   // ── HEALTH ──────────────────────────────────────────
   {
     name: "Drink water",
+    nameKey: "habit_drink_water",
     emoji: "💧",
     category: "Health",
     tools: ["waterCalculator", "waterTracking"],
@@ -22,6 +23,7 @@ export const habits = [
   },
   {
     name: "Eat healthy",
+    nameKey: "habit_eat_healthy",
     emoji: "🥗",
     category: "Health",
     tools: ["calorieCalculator"],
@@ -47,6 +49,7 @@ export const habits = [
   },
   {
     name: "Eat more protein",
+    nameKey: "habit_eat_protein",
     emoji: "🍗",
     category: "Health",
     tools: ["calorieCalculator"],
@@ -72,9 +75,10 @@ export const habits = [
   },
   {
     name: "Eat less sugar",
+    nameKey: "habit_eat_less_sugar",
     emoji: "🍬",
     category: "Health",
-    tools: [],
+    tools: ["calorieCalculator"],
     params: [
       {
         key: "maxSugar",
@@ -91,9 +95,13 @@ export const habits = [
         keyboardType: "numeric",
       },
     ],
+    toolNote: "Use the Calorie Calculator to see your recommended daily sugar limit.",
+    toolLink: "/tools/calorieCalculator",
+    toolLinkLabel: "Open Calorie Calculator",
   },
   {
     name: "No junk food",
+    nameKey: "habit_no_junk",
     emoji: "🍕",
     category: "Health",
     tools: [],
@@ -109,6 +117,7 @@ export const habits = [
   },
   {
     name: "Intermittent fasting",
+    nameKey: "habit_fasting",
     emoji: "⏱️",
     category: "Health",
     tools: [],
@@ -134,6 +143,7 @@ export const habits = [
   // ── FITNESS ─────────────────────────────────────────
   {
     name: "Walk",
+    nameKey: "habit_walk",
     emoji: "🚶",
     category: "Fitness",
     tools: [],
@@ -157,6 +167,7 @@ export const habits = [
   },
   {
     name: "Run",
+    nameKey: "habit_run",
     emoji: "🏃",
     category: "Fitness",
     tools: [],
@@ -180,6 +191,7 @@ export const habits = [
   },
   {
     name: "Go to the gym",
+    nameKey: "habit_gym",
     emoji: "🏋️",
     category: "Fitness",
     tools: ["cycleTracker"],
@@ -203,6 +215,7 @@ export const habits = [
   },
   {
     name: "Home workout",
+    nameKey: "habit_home_workout",
     emoji: "💪",
     category: "Fitness",
     tools: [],
@@ -226,6 +239,7 @@ export const habits = [
   },
   {
     name: "Stretch",
+    nameKey: "habit_stretch",
     emoji: "🤸",
     category: "Fitness",
     tools: [],
@@ -249,6 +263,7 @@ export const habits = [
   },
   {
     name: "Do yoga",
+    nameKey: "habit_yoga",
     emoji: "🧘",
     category: "Fitness",
     tools: [],
@@ -272,6 +287,7 @@ export const habits = [
   },
   {
     name: "Cycling",
+    nameKey: "habit_cycling",
     emoji: "🚴",
     category: "Fitness",
     tools: [],
@@ -295,6 +311,7 @@ export const habits = [
   },
   {
     name: "Swimming",
+    nameKey: "habit_swimming",
     emoji: "🏊",
     category: "Fitness",
     tools: [],
@@ -318,9 +335,11 @@ export const habits = [
   },
   {
     name: "Jump rope",
+    nameKey: "habit_jump_rope",
     emoji: "🪢",
     category: "Fitness",
     tools: [],
+    caloriesBurn: { paramKey: "minutes", kcalPerUnit: 10, label: "min" },
     params: [
       {
         key: "minutes",
@@ -342,6 +361,7 @@ export const habits = [
   // ── SLEEP ───────────────────────────────────────────
   {
     name: "Sleep better",
+    nameKey: "habit_sleep_better",
     emoji: "🌙",
     category: "Sleep",
     tools: ["sleepTracker"],
@@ -369,6 +389,7 @@ export const habits = [
   },
   {
     name: "No screen before bed",
+    nameKey: "habit_no_screen",
     emoji: "📵",
     category: "Sleep",
     tools: [],
@@ -393,6 +414,7 @@ export const habits = [
   // ── MENTAL ──────────────────────────────────────────
   {
     name: "Meditate",
+    nameKey: "habit_meditate",
     emoji: "🧠",
     category: "Mental",
     tools: [],
@@ -415,6 +437,7 @@ export const habits = [
   },
   {
     name: "Journal",
+    nameKey: "habit_journal",
     emoji: "📓",
     category: "Mental",
     tools: [],
@@ -430,6 +453,7 @@ export const habits = [
   },
   {
     name: "Breathing exercises",
+    nameKey: "habit_breathing",
     emoji: "🫁",
     category: "Mental",
     tools: [],
@@ -454,6 +478,7 @@ export const habits = [
   // ── LEARNING ────────────────────────────────────────
   {
     name: "Study",
+    nameKey: "habit_study",
     emoji: "📚",
     category: "Learning",
     tools: [],
@@ -476,6 +501,7 @@ export const habits = [
   },
   {
     name: "Read books",
+    nameKey: "habit_read",
     emoji: "📖",
     category: "Learning",
     tools: [],
@@ -498,6 +524,7 @@ export const habits = [
   },
   {
     name: "Practice coding",
+    nameKey: "habit_coding",
     emoji: "💻",
     category: "Learning",
     tools: [],
@@ -520,6 +547,7 @@ export const habits = [
   },
   {
     name: "Learn a language",
+    nameKey: "habit_language",
     emoji: "🌍",
     category: "Learning",
     tools: [],
@@ -552,6 +580,7 @@ export const habits = [
   // ── PRODUCTIVITY ────────────────────────────────────
   {
     name: "Plan the day",
+    nameKey: "habit_plan_day",
     emoji: "📝",
     category: "Productivity",
     tools: [],
@@ -570,6 +599,7 @@ export const habits = [
   // ── LIFESTYLE ───────────────────────────────────────
   {
     name: "Cook at home",
+    nameKey: "habit_cook",
     emoji: "🍳",
     category: "Lifestyle",
     tools: [],
@@ -592,6 +622,7 @@ export const habits = [
   },
   {
     name: "Spend time in nature",
+    nameKey: "habit_nature",
     emoji: "🌲",
     category: "Lifestyle",
     tools: [],
@@ -614,6 +645,7 @@ export const habits = [
   },
   {
     name: "Clean the house",
+    nameKey: "habit_clean",
     emoji: "🧹",
     category: "Lifestyle",
     tools: [],
@@ -638,6 +670,7 @@ export const habits = [
   // ── LIFESTYLE (new habits) ──────────────────────────────────────────
   {
     name: "Medication",
+    nameKey: "habit_medication",
     emoji: "💊",
     category: "Health",
     tools: [],
@@ -660,7 +693,8 @@ export const habits = [
   },
   {
     name: "Therapy",
-    emoji: "🧘",
+    nameKey: "habit_therapy",
+    emoji: "🛋️",
     category: "Mental",
     tools: [],
     params: [
@@ -682,6 +716,7 @@ export const habits = [
   },
   {
     name: "Laundry",
+    nameKey: "habit_laundry",
     emoji: "🧺",
     category: "Lifestyle",
     tools: [],
@@ -704,6 +739,7 @@ export const habits = [
   },
   {
     name: "Family time",
+    nameKey: "habit_family",
     emoji: "👨‍👩‍👧",
     category: "Lifestyle",
     tools: [],
@@ -726,6 +762,7 @@ export const habits = [
   },
   {
     name: "Creative hobby",
+    nameKey: "habit_creative",
     emoji: "🎨",
     category: "Lifestyle",
     tools: [],
@@ -750,6 +787,7 @@ export const habits = [
   // ── FINANCE ─────────────────────────────────────────
   {
     name: "Finance Tracker",
+    nameKey: "habit_finance",
     emoji: "💰",
     category: "Finance",
     tools: [],
@@ -790,6 +828,7 @@ export const habits = [
   // ── BREAK HABITS ────────────────────────────────────
   {
     name: "Quit smoking",
+    nameKey: "habit_quit_smoking",
     emoji: "🚭",
     category: "Break habits",
     tools: [],
@@ -813,6 +852,7 @@ export const habits = [
   },
   {
     name: "Reduce alcohol",
+    nameKey: "habit_alcohol",
     emoji: "🍺",
     category: "Break habits",
     tools: [],
@@ -835,6 +875,7 @@ export const habits = [
   },
   {
     name: "Limit social media",
+    nameKey: "habit_social_media",
     emoji: "📱",
     category: "Break habits",
     tools: [],
@@ -857,6 +898,7 @@ export const habits = [
   },
   {
     name: "Stop nail biting",
+    nameKey: "habit_nail_biting",
     emoji: "✋",
     category: "Break habits",
     tools: [],
@@ -872,6 +914,7 @@ export const habits = [
   },
   {
     name: "Reduce caffeine",
+    nameKey: "habit_caffeine",
     emoji: "☕",
     category: "Break habits",
     tools: [],

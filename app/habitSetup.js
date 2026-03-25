@@ -13,11 +13,11 @@ import {
 } from "react-native";
 
 // ── Mini Calendar Picker (popup) ──────────────────────────────
-const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-const DAYS   = ["Mo","Tu","We","Th","Fr","Sa","Su"];
 
 function CalendarPicker({ value, onChange }) {
   const { t } = useLanguage();
+  const months = t("months");
+  const days = t("cal_day_labels");
   const today = new Date();
   const parsed = value ? (() => { const [d,m,y] = value.split("/"); return new Date(+y,+m-1,+d); })() : null;
   const [show, setShow] = useState(false);
@@ -75,14 +75,14 @@ function CalendarPicker({ value, onChange }) {
             <TouchableOpacity onPress={prevMonth} style={cal.navBtn}>
               <Text style={cal.navTxt}>‹</Text>
             </TouchableOpacity>
-            <Text style={cal.monthTxt}>{MONTHS[viewMonth]} {viewYear}</Text>
+            <Text style={cal.monthTxt}>{months[viewMonth]} {viewYear}</Text>
             <TouchableOpacity onPress={nextMonth} style={cal.navBtn}>
               <Text style={cal.navTxt}>›</Text>
             </TouchableOpacity>
           </View>
           {/* Day labels */}
           <View style={cal.dayLabels}>
-            {DAYS.map(d => <Text key={d} style={cal.dayLbl}>{d}</Text>)}
+            {days.map((d, i) => <Text key={i} style={cal.dayLbl}>{d}</Text>)}
           </View>
           {/* Grid */}
           <View style={cal.grid}>
@@ -138,6 +138,7 @@ import { useHabits } from "../context/HabitContext";
 import { Ionicons } from "@expo/vector-icons";
 import { habits as ALL_HABITS } from "../data/habits";
 import { useLanguage } from "../context/LanguageContext";
+import { scheduleHabitReminder } from "../utils/habitNotifications";
 
 const formatThousands = (val) => {
   const digits = val.replace(/\D/g, "");
@@ -187,8 +188,14 @@ export default function HabitSetup() {
     });
   };
 
+  // Reminder
+  const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [reminderHour, setReminderHour] = useState(8);
+  const [reminderMinute, setReminderMinute] = useState(0);
+
   // Frequency selection
   const WEEK_DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const weekDayLabels = t("setup_week_days");
   const [scheduleType, setScheduleType] = useState("everyday"); // "everyday" | "specific"
   const [selectedDays, setSelectedDays] = useState([]);
   const [gymNotes, setGymNotes] = useState({}); // { "Mon": "Legs: squats...", ... }
@@ -222,16 +229,25 @@ export default function HabitSetup() {
         const scheduleData = scheduleType === "specific" && selectedDays.length > 0
           ? { scheduleDays: selectedDays, ...(isGym && Object.keys(gymNotes).length > 0 ? { gymNotes } : {}) }
           : {};
+        const habitKey = habit;
+        const reminderData = reminderEnabled
+          ? { reminder: { hour: reminderHour, minute: reminderMinute } }
+          : {};
+
         await addHabit({
           name: habit,
           emoji: emoji || "⭐",
           tools: tools ? JSON.parse(tools) : [],
-          params: { ...values, ...scheduleData },
+          params: { ...values, ...scheduleData, ...reminderData },
           goalDays: days,
           daysLeft: days,
           streak: 0,
           lastCompletedDate: null,
         });
+
+        if (reminderEnabled) {
+          await scheduleHabitReminder(habitKey, habit, emoji || "⭐", reminderHour, reminderMinute);
+        }
       }
       const queue = habitQueue ? JSON.parse(habitQueue) : [];
       if (queue.length > 0) {
@@ -418,7 +434,7 @@ export default function HabitSetup() {
 
             {/* ── FREQUENCY SECTION ── */}
             <View style={styles.freqSection}>
-              <Text style={styles.freqTitle}>📅  {t("setup_frequency_title")}</Text>
+              <Text style={styles.freqTitle}>{t("setup_frequency_title")}</Text>
               <View style={styles.freqToggleRow}>
                 <TouchableOpacity
                   style={[styles.freqBtn, scheduleType === "everyday" && styles.freqBtnActive]}
@@ -426,7 +442,7 @@ export default function HabitSetup() {
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.freqBtnTxt, scheduleType === "everyday" && styles.freqBtnTxtActive]}>
-                    🔄  {t("setup_every_day")}
+                    {t("setup_every_day")}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -435,7 +451,7 @@ export default function HabitSetup() {
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.freqBtnTxt, scheduleType === "specific" && styles.freqBtnTxtActive]}>
-                    📌  {t("setup_specific_days")}
+                    {t("setup_specific_days")}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -443,7 +459,7 @@ export default function HabitSetup() {
               {scheduleType === "specific" && (
                 <>
                   <View style={styles.dayRow}>
-                    {WEEK_DAYS.map((day) => (
+                    {WEEK_DAYS.map((day, di) => (
                       <TouchableOpacity
                         key={day}
                         style={[styles.dayChip, selectedDays.includes(day) && styles.dayChipActive]}
@@ -451,7 +467,7 @@ export default function HabitSetup() {
                         activeOpacity={0.8}
                       >
                         <Text style={[styles.dayChipTxt, selectedDays.includes(day) && styles.dayChipTxtActive]}>
-                          {day}
+                          {weekDayLabels[di]}
                         </Text>
                       </TouchableOpacity>
                     ))}
@@ -483,6 +499,68 @@ export default function HabitSetup() {
                     </View>
                   )}
                 </>
+              )}
+            </View>
+
+            {/* ── REMINDER SECTION ── */}
+            <View style={styles.reminderSection}>
+              <TouchableOpacity
+                style={styles.reminderToggleRow}
+                onPress={() => setReminderEnabled((v) => !v)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.reminderToggleLeft}>
+                  <Text style={styles.reminderIcon}>🔔</Text>
+                  <Text style={styles.reminderTitle}>Daily Reminder</Text>
+                </View>
+                <View style={[styles.toggleTrack, reminderEnabled && styles.toggleTrackOn]}>
+                  <View style={[styles.toggleThumb, reminderEnabled && styles.toggleThumbOn]} />
+                </View>
+              </TouchableOpacity>
+
+              {reminderEnabled && (
+                <View style={styles.timePicker}>
+                  <Text style={styles.timePickerLabel}>Remind me at</Text>
+                  <View style={styles.timePickerRow}>
+                    {/* Hour */}
+                    <View style={styles.timeUnit}>
+                      <TouchableOpacity
+                        style={styles.timeBtn}
+                        onPress={() => setReminderHour((h) => (h + 1) % 24)}
+                      >
+                        <Text style={styles.timeBtnTxt}>▲</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.timeValue}>
+                        {String(reminderHour).padStart(2, "0")}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.timeBtn}
+                        onPress={() => setReminderHour((h) => (h - 1 + 24) % 24)}
+                      >
+                        <Text style={styles.timeBtnTxt}>▼</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={styles.timeSep}>:</Text>
+                    {/* Minute */}
+                    <View style={styles.timeUnit}>
+                      <TouchableOpacity
+                        style={styles.timeBtn}
+                        onPress={() => setReminderMinute((m) => (m + 5) % 60)}
+                      >
+                        <Text style={styles.timeBtnTxt}>▲</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.timeValue}>
+                        {String(reminderMinute).padStart(2, "0")}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.timeBtn}
+                        onPress={() => setReminderMinute((m) => (m - 5 + 60) % 60)}
+                      >
+                        <Text style={styles.timeBtnTxt}>▼</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
               )}
             </View>
 
@@ -723,31 +801,21 @@ const styles = StyleSheet.create({
   },
   freqToggleRow: {
     flexDirection: "row",
-    gap: 10,
+    backgroundColor: "#F7F7F7",
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
     marginBottom: 14,
   },
   freqBtn: {
     flex: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: "#F7F7F7",
+    paddingVertical: 10,
+    borderRadius: 11,
     alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: "#E5E7EB",
   },
-  freqBtnActive: {
-    backgroundColor: "#FF7A8A",
-    borderColor: "#FF7A8A",
-  },
-  freqBtnTxt: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#6B7280",
-  },
-  freqBtnTxtActive: {
-    color: "white",
-  },
+  freqBtnActive: { backgroundColor: "#FF7A8A" },
+  freqBtnTxt:    { fontSize: 13, fontWeight: "700", color: "#999" },
+  freqBtnTxtActive: { color: "white" },
   dayRow: {
     flexDirection: "row",
     gap: 6,
@@ -779,6 +847,94 @@ const styles = StyleSheet.create({
     color: "#9CA3AF",
     fontStyle: "italic",
     marginTop: 4,
+  },
+
+  // Reminder
+  reminderSection: {
+    marginBottom: 24,
+    borderTopWidth: 1,
+    borderTopColor: "#F3F4F6",
+    paddingTop: 20,
+  },
+  reminderToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  reminderToggleLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  reminderIcon: { fontSize: 18 },
+  reminderTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#374151",
+  },
+  toggleTrack: {
+    width: 46,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#D1D5DB",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  toggleTrackOn: { backgroundColor: "#7C3AED" },
+  toggleThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "white",
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  toggleThumbOn: { alignSelf: "flex-end" },
+  timePicker: {
+    marginTop: 16,
+    alignItems: "center",
+    backgroundColor: "#F5F3FF",
+    borderRadius: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+  },
+  timePickerLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#7C3AED",
+    marginBottom: 12,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  timePickerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  timeUnit: { alignItems: "center", gap: 4 },
+  timeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  timeBtnTxt: {
+    fontSize: 16,
+    color: "#7C3AED",
+    fontWeight: "700",
+  },
+  timeValue: {
+    fontSize: 36,
+    fontWeight: "800",
+    color: "#2F3A4A",
+    minWidth: 56,
+    textAlign: "center",
+  },
+  timeSep: {
+    fontSize: 36,
+    fontWeight: "800",
+    color: "#9CA3AF",
+    marginBottom: 4,
   },
 
   // Gym notes

@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useEffect } from "react";
@@ -88,7 +89,14 @@ export default function Motivation() {
         <Animated.View style={animatedButton}>
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={() => router.replace("/auth")}
+            onPress={async () => {
+              const seen = await AsyncStorage.getItem("hasSeenOnboarding");
+              if (seen) {
+                router.replace("/auth");
+              } else {
+                router.replace("/onboarding");
+              }
+            }}
           >
             <LinearGradient
               colors={["#ff9aa2", "#ff6f91"]}

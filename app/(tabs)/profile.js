@@ -1,10 +1,16 @@
+import Constants from "expo-constants";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
+import * as FileSystem from "expo-file-system";
+import * as Sharing from "expo-sharing";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,8 +23,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "../../context/authcontext";
 import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { useTheme } from "../../context/ThemeContext";
+import { ACHIEVEMENTS, checkAndSaveAchievements, loadEarnedAchievements } from "../../utils/achievements";
+import BirthdatePicker from "../../components/BirthdatePicker";
 
 const TODAY = new Date().toDateString();
+const PRIVACY_POLICY_URL = "https://kiras-1.github.io/HabitTracker/privacy-policy";
+const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
 const LEVEL_XP = [0, 100, 250, 500, 800, 1200, 1700, 2300, 3000, 4000, 5500];
 
 function getLevelInfo(xp) {
@@ -34,26 +45,31 @@ function getLevelInfo(xp) {
 }
 
 export default function Profile() {
-  const { logout, user } = useAuth();
+  const { logout, deleteAccount, user } = useAuth();
   const { habits } = useHabits();
   const { t, language } = useLanguage();
+  const { isDark, theme } = useTheme();
 
-  const [weight, setWeight]       = useState("");
-  const [weightUnit, setWeightUnit] = useState("kg");
-  const [height, setHeight]       = useState("");
-  const [heightUnit, setHeightUnit] = useState("cm");
-  const [age, setAge]             = useState("");
-  const [gender, setGender]       = useState("female");
+  const [weight, setWeight]           = useState("");
+  const [weightUnit, setWeightUnit]   = useState("kg");
+  const [height, setHeight]           = useState("");
+  const [heightUnit, setHeightUnit]   = useState("cm");
+  const [birthdate, setBirthdate]     = useState("");
+  const [gender, setGender]           = useState("female");
   const [editingHealth, setEditingHealth] = useState(false);
+  const [showSettings, setShowSettings]   = useState(false);
 
   const [xp, setXp]               = useState(0);
   const [userStreak, setUserStreak] = useState(0);
   const [avatarUri, setAvatarUri]   = useState(null);
+  const [earnedIds, setEarnedIds]   = useState([]);
+  const [newBadge, setNewBadge]     = useState(null);
 
   useEffect(() => {
     loadProfile();
     loadStats();
     AsyncStorage.getItem("avatarUri").then(uri => { if (uri) setAvatarUri(uri); });
+    loadEarnedAchievements().then(ids => setEarnedIds(ids));
   }, []);
 
   const loadProfile = async () => {
@@ -64,28 +80,41 @@ export default function Profile() {
     setWeightUnit(data.weightUnit || "kg");
     setHeight(data.height || "");
     setHeightUnit(data.heightUnit || "cm");
-    setAge(data.age || "");
+    setBirthdate(data.birthdate || "");
     setGender(data.gender || "female");
   };
 
   const loadStats = async () => {
-    // XP — same source as home screen
     const storedXp = await AsyncStorage.getItem("userXP").catch(() => null);
-    if (storedXp) setXp(parseInt(storedXp) || 0);
+    const parsedXp = storedXp ? parseInt(storedXp) || 0 : 0;
+    if (storedXp) setXp(parsedXp);
 
-    // Streak — same source as home screen
     const sr = await AsyncStorage.getItem("userStreak").catch(() => null);
+    let streak = 0;
     if (sr) {
       const s = JSON.parse(sr);
       const todayISO = new Date().toISOString().split("T")[0];
       const yest = new Date(); yest.setDate(yest.getDate() - 1);
       const alive = s.lastDate === todayISO || s.lastDate === yest.toISOString().split("T")[0];
-      setUserStreak(alive ? s.count : 0);
+      streak = alive ? s.count : 0;
+      setUserStreak(streak);
+    }
+
+    // Check achievements with fresh data
+    const { earned, newlyEarned } = await checkAndSaveAchievements({
+      habits,
+      xp: parsedXp,
+      userStreak: streak,
+    });
+    setEarnedIds(earned);
+    if (newlyEarned.length > 0) {
+      setNewBadge(newlyEarned[newlyEarned.length - 1]);
+      setTimeout(() => setNewBadge(null), 3500);
     }
   };
 
   const saveProfile = async () => {
-    await AsyncStorage.setItem("userHealthData", JSON.stringify({ weight, weightUnit, height, heightUnit, age, gender }));
+    await AsyncStorage.setItem("userHealthData", JSON.stringify({ weight, weightUnit, height, heightUnit, birthdate, gender }));
     setEditingHealth(false);
   };
 
@@ -136,20 +165,68 @@ export default function Profile() {
       t("delete_account_confirm"),
       [
         { text: t("cancel"), style: "cancel" },
-        { text: t("delete"), style: "destructive",
-          onPress: async () => { await logout(); router.replace("/language"); } },
+        {
+          text: t("delete"),
+          style: "destructive",
+          onPress: () =>
+            Alert.alert(
+              "⚠️ " + t("delete_account"),
+              t("delete_account_warning"),
+              [
+                { text: t("cancel"), style: "cancel" },
+                {
+                  text: t("delete_everything"),
+                  style: "destructive",
+                  onPress: async () => {
+                    await deleteAccount();
+                    router.replace("/language");
+                  },
+                },
+              ]
+            ),
+        },
       ],
     );
 
-  const handleChangePassword = () =>
-    Alert.alert(
-      t("change_password"),
-      t("change_password_msg"),
-      [{ text: t("ok") }],
-    );
+  const handleNotifications = () => Linking.openSettings();
+
+  const handlePrivacyPolicy = () => Linking.openURL(PRIVACY_POLICY_URL);
+
+  const handleExportCSV = async () => {
+    try {
+      const rows = [["Habit", "Streak", "Last Completed", "Completed Dates"]];
+      for (const h of habits) {
+        const key = `habit_log_${h.id ?? h.name}`;
+        const raw = await AsyncStorage.getItem(key).catch(() => null);
+        const logDates = raw ? JSON.parse(raw).join(" | ") : "";
+        rows.push([
+          `"${h.name ?? ""}"`,
+          h.streak ?? 0,
+          h.lastCompletedDate ?? "",
+          `"${logDates}"`,
+        ]);
+      }
+      const csv = rows.map(r => r.join(",")).join("\n");
+      const path = FileSystem.documentDirectory + "habits_export.csv";
+      await FileSystem.writeAsStringAsync(path, csv);
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(path, { mimeType: "text/csv", dialogTitle: "Export Habits" });
+      } else {
+        Alert.alert("Exported", `File saved to:\n${path}`);
+      }
+    } catch (e) {
+      Alert.alert("Export failed", e.message);
+    }
+  };
+
+  const bgColors = isDark
+    ? [theme.bg, theme.bg2, theme.bg3]
+    : ["#EDE0FF", "#FAD4E8", "#FEF3C7"];
 
   return (
-    <LinearGradient colors={["#EDE0FF", "#FAD4E8", "#FEF3C7"]} style={styles.container}>
+    <LinearGradient colors={bgColors} style={styles.container}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
@@ -185,13 +262,62 @@ export default function Profile() {
 
         {/* ── Stats row ────────────────────────────────────── */}
         <View style={styles.statsRow}>
-          <StatBox icon="checkmark-circle" label={t("today")} value={completedToday} color="#C084FC" />
-          <StatBox icon="flame"            label={t("habits_section")} value={userStreak}   color="#F472B6" />
-          <StatBox icon="list"             label={t("tab_habits")} value={habits.length} color="#FBBF24" />
+          <StatBox icon="checkmark-circle" label="Done Today"    value={completedToday} color="#C084FC" theme={theme} />
+          <StatBox icon="flame"            label="Day Streak"    value={userStreak}     color="#F472B6" theme={theme} />
+          <StatBox icon="list"             label={t("tab_habits")} value={habits.length} color="#FBBF24" theme={theme} />
         </View>
 
+        {/* ── New badge toast ──────────────────────────────── */}
+        {newBadge && (
+          <View style={styles.newBadgeToast}>
+            <Text style={styles.newBadgeEmoji}>{newBadge.emoji}</Text>
+            <View>
+              <Text style={styles.newBadgeTitle}>Achievement unlocked!</Text>
+              <Text style={styles.newBadgeName}>{newBadge.name}</Text>
+            </View>
+          </View>
+        )}
+
+        {/* ── Achievements ─────────────────────────────────── */}
+        <SectionCard theme={theme}>
+          <View style={styles.achieveHeader}>
+            <Text style={styles.cardTitle}>🏅 Achievements</Text>
+            <Text style={styles.achieveSubtitle}>
+              {earnedIds.length}/{ACHIEVEMENTS.length}
+            </Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.badgesRow}
+          >
+            {ACHIEVEMENTS.map((a) => {
+              const earned = earnedIds.includes(a.id);
+              return (
+                <View
+                  key={a.id}
+                  style={[
+                    styles.badgeChip,
+                    earned
+                      ? { backgroundColor: a.color + "18", borderColor: a.color + "55" }
+                      : { backgroundColor: "#F3F4F6", borderColor: "#E5E7EB" },
+                  ]}
+                >
+                  <Text style={[styles.badgeChipEmoji, !earned && { opacity: 0.35 }]}>
+                    {earned ? a.emoji : "🔒"}
+                  </Text>
+                  <Text style={[styles.badgeChipName, !earned && { color: "#9CA3AF" }]}
+                    numberOfLines={1}>
+                    {earned ? a.name : "???"}
+                  </Text>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </SectionCard>
+
         {/* ── Health Data ───────────────────────────────────── */}
-        <SectionCard>
+        <SectionCard theme={theme}>
           <TouchableOpacity
             style={styles.sectionHeader}
             onPress={() => setEditingHealth(v => !v)}
@@ -201,7 +327,7 @@ export default function Profile() {
               <View style={[styles.sectionIcon, { backgroundColor: "#EDE9FE" }]}>
                 <Ionicons name="body-outline" size={18} color="#7C3AED" />
               </View>
-              <Text style={styles.sectionTitle}>{t("body_stats")}</Text>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>{t("body_stats")}</Text>
             </View>
             <Ionicons name={editingHealth ? "chevron-up" : "chevron-down"} size={18} color="#aaa" />
           </TouchableOpacity>
@@ -215,6 +341,7 @@ export default function Profile() {
                 unit={weightUnit}
                 units={["kg", "lbs"]}
                 onUnitChange={setWeightUnit}
+                theme={theme}
               />
               <UnitRow
                 label={t("height_label")}
@@ -223,18 +350,30 @@ export default function Profile() {
                 unit={heightUnit}
                 units={["cm", "in"]}
                 onUnitChange={setHeightUnit}
+                theme={theme}
               />
-              <HealthRow label={t("age_label")} value={age} onChange={setAge} keyboardType="numeric" />
+              <View style={styles.healthField}>
+                <Text style={[styles.healthLabel, { color: theme.textMuted }]}>{t("age_label")}</Text>
+                <BirthdatePicker value={birthdate} onChange={setBirthdate} accentColor="#8B5CF6" />
+              </View>
 
-              <Text style={styles.healthLabel}>{t("gender_label")}</Text>
+              <Text style={[styles.healthLabel, { color: theme.textMuted }]}>{t("gender_label")}</Text>
               <View style={styles.genderRow}>
                 {["female", "male"].map(g => (
                   <TouchableOpacity
                     key={g}
-                    style={[styles.genderChip, gender === g && styles.genderChipActive]}
+                    style={[
+                      styles.genderChip,
+                      { backgroundColor: theme.inputBg },
+                      gender === g && { backgroundColor: isDark ? "#2D1F4A" : "#F3E8FF" },
+                    ]}
                     onPress={() => setGender(g)}
                   >
-                    <Text style={[styles.genderChipText, gender === g && styles.genderChipTextActive]}>
+                    <Text style={[
+                      styles.genderChipText,
+                      { color: theme.textSub },
+                      gender === g && { color: theme.accent },
+                    ]}>
                       {g === "female" ? t("gender_female") : t("gender_male")}
                     </Text>
                   </TouchableOpacity>
@@ -249,133 +388,183 @@ export default function Profile() {
         </SectionCard>
 
         {/* ── Settings ─────────────────────────────────────── */}
-        <SectionCard>
-          <Text style={styles.cardTitle}>{t("settings")}</Text>
+        <SectionCard theme={theme}>
+          <TouchableOpacity
+            style={styles.sectionHeader}
+            onPress={() => setShowSettings(v => !v)}
+            activeOpacity={0.7}
+          >
+            <View style={styles.sectionTitleRow}>
+              <View style={[styles.sectionIcon, { backgroundColor: isDark ? "#2D1F4A" : "#EDE9FE" }]}>
+                <Ionicons name="settings-outline" size={18} color={theme.accent} />
+              </View>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>{t("settings")}</Text>
+            </View>
+            <Ionicons name={showSettings ? "chevron-up" : "chevron-down"} size={18} color={theme.textMuted} />
+          </TouchableOpacity>
 
-          <SettingRow
-            icon="language-outline"
-            iconBg="#E0F2FE"
-            iconColor="#0369A1"
-            label={t("language")}
-            value={LANG_LABEL}
-            onPress={() => router.push("/language?from=profile")}
-          />
-          <SettingRow
-            icon="notifications-outline"
-            iconBg="#FEF3C7"
-            iconColor="#D97706"
-            label={t("notifications")}
-            value={t("coming_soon")}
-            onPress={() => {}}
-          />
+          {showSettings && (
+            <>
+              <SettingRow
+                icon="language-outline"
+                iconBg="#E0F2FE"
+                iconColor="#0369A1"
+                label={t("language")}
+                value={LANG_LABEL}
+                onPress={() => router.push("/language?from=profile")}
+                theme={theme}
+              />
+              <SettingRow
+                icon="notifications-outline"
+                iconBg="#FEF3C7"
+                iconColor="#D97706"
+                label={t("notifications")}
+                onPress={handleNotifications}
+                theme={theme}
+              />
+              <SettingRow
+                icon="download-outline"
+                iconBg="#F0FDF4"
+                iconColor="#16A34A"
+                label="Export Data"
+                value="CSV"
+                onPress={handleExportCSV}
+                theme={theme}
+              />
+              <SettingRow
+                icon="shield-checkmark-outline"
+                iconBg="#ECFDF5"
+                iconColor="#059669"
+                label="Privacy Policy"
+                onPress={handlePrivacyPolicy}
+                theme={theme}
+              />
+              <SettingRow
+                icon="information-circle-outline"
+                iconBg={isDark ? "#1E1535" : "#F3F4F6"}
+                iconColor="#6B7280"
+                label="Version"
+                value={APP_VERSION}
+                onPress={() => {}}
+                showChevron={false}
+                theme={theme}
+              />
+            </>
+          )}
         </SectionCard>
 
         {/* ── Account ──────────────────────────────────────── */}
-        <SectionCard>
-          <Text style={styles.cardTitle}>{t("account")}</Text>
+        <SectionCard theme={theme}>
+          <Text style={[styles.cardTitle, { color: theme.accent }]}>{t("account")}</Text>
 
-          {!isGuest && (
+          {isGuest ? (
             <SettingRow
-              icon="lock-closed-outline"
+              icon="person-add-outline"
               iconBg="#EDE9FE"
               iconColor="#7C3AED"
-              label={t("change_password")}
-              onPress={handleChangePassword}
+              label="Create Account"
+              onPress={() => router.replace("/auth")}
+              theme={theme}
+            />
+          ) : (
+            <SettingRow
+              icon="trash-outline"
+              iconBg="#FEE2E2"
+              iconColor="#DC2626"
+              label={t("delete_account")}
+              labelColor="#DC2626"
+              onPress={handleDeleteAccount}
+              theme={theme}
             />
           )}
-          <SettingRow
-            icon="trash-outline"
-            iconBg="#FEE2E2"
-            iconColor="#DC2626"
-            label={t("delete_account")}
-            labelColor="#DC2626"
-            onPress={handleDeleteAccount}
-          />
         </SectionCard>
 
         {/* ── Logout ───────────────────────────────────────── */}
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={[styles.logoutBtn, { backgroundColor: theme.card, borderColor: isDark ? "#4B1D1D" : "#FCA5A5" }]}
+          onPress={handleLogout}
+          activeOpacity={0.8}
+        >
           <Ionicons name="log-out-outline" size={20} color="#DC2626" />
           <Text style={styles.logoutText}>{t("logout")}</Text>
         </TouchableOpacity>
 
         <View style={{ height: 20 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
     </LinearGradient>
   );
 }
 
 // ── Small components ───────────────────────────────────────────
 
-function SectionCard({ children }) {
-  return <View style={styles.card}>{children}</View>;
+function SectionCard({ children, theme }) {
+  return (
+    <View style={[
+      styles.card,
+      { backgroundColor: theme?.card ?? "white", shadowColor: theme?.cardShadow ?? "#B478DC" },
+    ]}>
+      {children}
+    </View>
+  );
 }
 
-function StatBox({ icon, label, value, color }) {
+function StatBox({ icon, label, value, color, theme }) {
   return (
-    <View style={styles.statBox}>
+    <View style={[styles.statBox, { backgroundColor: theme?.card ?? "white", shadowColor: theme?.cardShadow ?? "#B478DC" }]}>
       <View style={[styles.statIcon, { backgroundColor: color + "22" }]}>
         <Ionicons name={icon} size={20} color={color} />
       </View>
-      <Text style={styles.statValue}>{value}</Text>
+      <Text style={[styles.statValue, { color: theme?.text ?? "#2F3A4A" }]}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
   );
 }
 
-function SettingRow({ icon, iconBg, iconColor, label, value, onPress, labelColor }) {
+function SettingRow({ icon, iconBg, iconColor, label, value, onPress, labelColor, showChevron = true, theme }) {
   return (
-    <TouchableOpacity style={styles.settingRow} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity
+      style={[styles.settingRow, { borderBottomColor: theme?.border ?? "#F5F5F5" }]}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
       <View style={[styles.settingIconBox, { backgroundColor: iconBg }]}>
         <Ionicons name={icon} size={18} color={iconColor} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={[styles.settingLabel, labelColor && { color: labelColor }]}>{label}</Text>
-        {value && <Text style={styles.settingValue}>{value}</Text>}
+        <Text style={[styles.settingLabel, { color: labelColor ?? theme?.text ?? "#2F3A4A" }]}>{label}</Text>
+        {value && <Text style={[styles.settingValue, { color: theme?.textMuted ?? "#aaa" }]}>{value}</Text>}
       </View>
-      <Ionicons name="chevron-forward" size={16} color="#ccc" />
+      {showChevron && <Ionicons name="chevron-forward" size={16} color={theme?.textMuted ?? "#ccc"} />}
     </TouchableOpacity>
   );
 }
 
-function HealthRow({ label, value, onChange, keyboardType }) {
+function UnitRow({ label, value, onChange, unit, units, onUnitChange, theme }) {
   return (
     <View style={styles.healthField}>
-      <Text style={styles.healthLabel}>{label}</Text>
-      <TextInput
-        style={styles.healthInput}
-        value={value}
-        onChangeText={onChange}
-        keyboardType={keyboardType}
-        placeholder="—"
-        placeholderTextColor="#ccc"
-      />
-    </View>
-  );
-}
-
-function UnitRow({ label, value, onChange, unit, units, onUnitChange }) {
-  return (
-    <View style={styles.healthField}>
-      <Text style={styles.healthLabel}>{label}</Text>
+      <Text style={[styles.healthLabel, { color: theme?.textMuted ?? "#aaa" }]}>{label}</Text>
       <View style={styles.unitRow}>
         <TextInput
-          style={[styles.healthInput, { flex: 1 }]}
+          style={[styles.healthInput, { flex: 1, backgroundColor: theme?.inputBg ?? "#F7F7F7", color: theme?.text ?? "#2F3A4A" }]}
           value={value}
           onChangeText={onChange}
           keyboardType="numeric"
           placeholder="—"
-          placeholderTextColor="#ccc"
+          placeholderTextColor={theme?.textMuted ?? "#ccc"}
         />
-        <View style={styles.unitToggle}>
+        <View style={[styles.unitToggle, { backgroundColor: theme?.inputBg ?? "#F3F4F6" }]}>
           {units.map(u => (
             <TouchableOpacity
               key={u}
-              style={[styles.unitToggleBtn, unit === u && styles.unitToggleBtnActive]}
+              style={[
+                styles.unitToggleBtn,
+                unit === u && [styles.unitToggleBtnActive, { backgroundColor: theme?.card ?? "white" }],
+              ]}
               onPress={() => onUnitChange(u)}
               activeOpacity={0.7}
             >
-              <Text style={[styles.unitToggleTxt, unit === u && styles.unitToggleTxtActive]}>
+              <Text style={[styles.unitToggleTxt, unit === u && [styles.unitToggleTxtActive, { color: theme?.accent ?? "#7C3AED" }]]}>
                 {u}
               </Text>
             </TouchableOpacity>
@@ -651,6 +840,26 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
+  toggleTrack: {
+    width: 44,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#E5E7EB",
+    justifyContent: "center",
+    paddingHorizontal: 2,
+  },
+  toggleTrackOn: { backgroundColor: "#7C3AED" },
+  toggleThumb: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "white",
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  toggleThumbOn: { alignSelf: "flex-end" },
   saveBtnText: {
     color: "white",
     fontWeight: "700",
@@ -687,6 +896,57 @@ const styles = StyleSheet.create({
   },
 
   // ── Logout ──
+  // ── Achievements ───────────────────────────────────────────
+  newBadgeToast: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#1C1028",
+    borderRadius: 16,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    padding: 14,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  newBadgeEmoji: { fontSize: 30 },
+  newBadgeTitle: { fontSize: 11, color: "#A78BFA", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
+  newBadgeName: { fontSize: 16, color: "white", fontWeight: "800", marginTop: 1 },
+  achieveHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  achieveSubtitle: {
+    fontSize: 13,
+    color: "#9CA3AF",
+    fontWeight: "700",
+  },
+  badgesRow: {
+    gap: 8,
+    paddingRight: 4,
+  },
+  badgeChip: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    borderWidth: 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    width: 80,
+    gap: 6,
+  },
+  badgeChipEmoji: { fontSize: 26 },
+  badgeChipName: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#1C1028",
+    textAlign: "center",
+  },
+
   logoutBtn: {
     flexDirection: "row",
     alignItems: "center",
