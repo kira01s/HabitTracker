@@ -12,9 +12,9 @@ import {
   View,
 } from "react-native";
 
-import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
+import { useFontFamily } from "../../constants/fonts";
 import { getMoodInfo, getPhaseAdvice } from "../../utils/cycleCalculations";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -54,9 +54,9 @@ function getCycleDayInfo(date, cycleStartDate, menstrualDays = 5) {
 }
 
 export default function Calendar() {
-  const { habits } = useHabits();
   const { t } = useLanguage();
   const { isDark, theme } = useTheme();
+  const { bold, semi } = useFontFamily();
   const MONTH_NAMES = t("months");
   const DAY_LABELS = t("cal_day_labels");
   const [calendarLog, setCalendarLog] = useState({});
@@ -208,8 +208,8 @@ export default function Calendar() {
 
         {/* ── Page title ── */}
         <View style={styles.pageHeader}>
-          <Text style={[styles.pageTitle, { color: theme.text }]}>{t("cal_title")}</Text>
-          <Text style={styles.pageSubtitle}>{t("cal_subtitle")}</Text>
+          <Text style={[styles.pageTitle, { color: theme.text, fontFamily: bold }]}>{t("cal_title")}</Text>
+          <Text style={[styles.pageSubtitle, { fontFamily: semi }]}>{t("cal_subtitle")}</Text>
         </View>
 
         {/* ── Calendar card ── */}
@@ -220,8 +220,8 @@ export default function Calendar() {
               <Text style={styles.navArrow}>‹</Text>
             </TouchableOpacity>
             <View style={styles.monthTitleWrap}>
-              <Text style={[styles.monthTitle, { color: theme.text }]}>{MONTH_NAMES[month]}</Text>
-              <Text style={[styles.yearTxt, { color: theme.textMuted }]}>{year}</Text>
+              <Text style={[styles.monthTitle, { color: theme.text, fontFamily: bold }]}>{MONTH_NAMES[month]}</Text>
+              <Text style={[styles.yearTxt, { color: theme.textMuted, fontFamily: semi }]}>{year}</Text>
             </View>
             <TouchableOpacity onPress={nextMonth} style={styles.navBtn} activeOpacity={0.7}>
               <Text style={styles.navArrow}>›</Text>
@@ -469,7 +469,7 @@ export default function Calendar() {
 
         {/* ── Month summary ── */}
         <View style={[styles.summaryCard, { backgroundColor: cardBg, shadowColor: cardShadow }]}>
-          <Text style={styles.summaryTitle}>{t("cal_this_month")}</Text>
+          <Text style={[styles.summaryTitle, { fontFamily: semi }]}>{t("cal_this_month")}</Text>
 
           <View style={styles.progressBarRow}>
             <View style={[styles.progressBarBg, { backgroundColor: theme.border }]}>

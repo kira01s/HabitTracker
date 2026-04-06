@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Rect, Svg, Text as SvgText } from "react-native-svg";
 import { useHabits } from "../context/HabitContext";
 import { useLanguage } from "../context/LanguageContext";
+import { useFontFamily } from "../constants/fonts";
 
 const { width: SW } = Dimensions.get("window");
 const CARD_PADDING = 20;
@@ -93,6 +94,7 @@ function getBestMonth(monthlyData) {
 export default function Stats() {
   const { habits }    = useHabits();
   const { t }         = useLanguage();
+  const { bold, semi } = useFontFamily();
 
   const [monthlyData,    setMonthlyData]    = useState(Array(12).fill(null));
   const [totalDone,      setTotalDone]      = useState(0);
@@ -156,7 +158,7 @@ export default function Stats() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backArrow}>‹</Text>
         </TouchableOpacity>
-        <Text style={styles.pageTitle}>{t("stats_title")}</Text>
+        <Text style={[styles.pageTitle, { fontFamily: bold }]}>{t("stats_title")}</Text>
         <TouchableOpacity onPress={handleShare} style={styles.shareBtn}>
           <Ionicons name="share-social-outline" size={22} color="#7C3AED" />
         </TouchableOpacity>
@@ -228,7 +230,7 @@ export default function Stats() {
       </View>
 
       {/* ── All-time summary ───────────────────────────── */}
-      <Text style={styles.sectionTitle}>{t("stats_summary")}</Text>
+      <Text style={[styles.sectionTitle, { fontFamily: semi }]}>{t("stats_summary")}</Text>
       <View style={styles.summaryRow}>
         <SummaryCard
           gradient={["#f5d6ff", "#e0b3ff"]}

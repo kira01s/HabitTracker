@@ -46,6 +46,7 @@ const PARAM_LABEL_KEYS = {
   "Laps per session":        "param_laps_per_session",
 };
 import { useLanguage } from "../context/LanguageContext";
+import { useFontFamily } from "../constants/fonts";
 import { NotesHistory } from "../components/habitDetails/NotesHistory";
 import { WeeklyStatsCard } from "../components/habitDetails/WeeklyStatsCard";
 import { MonthlyProgressChart } from "../components/habitDetails/MonthlyProgressChart";
@@ -126,6 +127,7 @@ export default function HabitDetails() {
   const { habitName } = useLocalSearchParams();
   const { habits, updateHabit, removeHabit, uncompleteHabit } = useHabits();
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
   const [editingParam, setEditingParam] = useState(null);
   const [editingValue, setEditingValue] = useState("");
   const [editMode, setEditMode] = useState(false);
@@ -326,20 +328,20 @@ export default function HabitDetails() {
         </View>
 
         <Text style={styles.emoji}>{emoji}</Text>
-        <Text style={styles.title}>{habitDef?.nameKey ? t(habitDef.nameKey) : habitName}</Text>
-        {category ? <Text style={styles.category}>{CATEGORY_KEYS[category] ? t(CATEGORY_KEYS[category]) : category}</Text> : null}
+        <Text style={[styles.title, { fontFamily: bold }]}>{habitDef?.nameKey ? t(habitDef.nameKey) : habitName}</Text>
+        {category ? <Text style={[styles.category, { fontFamily: semi }]}>{CATEGORY_KEYS[category] ? t(CATEGORY_KEYS[category]) : category}</Text> : null}
 
         {savedHabit && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{t("progress_card")}</Text>
+            <Text style={[styles.cardTitle, { fontFamily: bold }]}>{t("progress_card")}</Text>
             <View style={styles.statsRow}>
               <View style={styles.statBox}>
-                <Text style={styles.statValue}>{streak}</Text>
-                <Text style={styles.statLabel}>{t("streak_label")}</Text>
+                <Text style={[styles.statValue, { fontFamily: bold }]}>{streak}</Text>
+                <Text style={[styles.statLabel, { fontFamily: semi }]}>{t("streak_label")}</Text>
               </View>
               <View style={styles.statBox}>
-                <Text style={styles.statValue}>{daysCompleted}</Text>
-                <Text style={styles.statLabel}>{t("done_label")}</Text>
+                <Text style={[styles.statValue, { fontFamily: bold }]}>{daysCompleted}</Text>
+                <Text style={[styles.statLabel, { fontFamily: semi }]}>{t("done_label")}</Text>
               </View>
               <View style={styles.statBox}>
                 <Text style={styles.statValue}>{daysLeft}</Text>

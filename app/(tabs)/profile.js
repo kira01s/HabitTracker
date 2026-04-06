@@ -26,6 +26,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
 import { ACHIEVEMENTS, checkAndSaveAchievements, loadEarnedAchievements } from "../../utils/achievements";
 import BirthdatePicker from "../../components/BirthdatePicker";
+import { useFontFamily } from "../../constants/fonts";
 
 const TODAY = new Date().toDateString();
 const PRIVACY_POLICY_URL = "https://kiras-1.github.io/HabitTracker/privacy-policy";
@@ -49,6 +50,7 @@ export default function Profile() {
   const { habits } = useHabits();
   const { t, language } = useLanguage();
   const { isDark, theme } = useTheme();
+  const { bold, semi } = useFontFamily();
 
   const [weight, setWeight]           = useState("");
   const [weightUnit, setWeightUnit]   = useState("kg");
@@ -237,8 +239,8 @@ export default function Profile() {
             </View>
           </TouchableOpacity>
 
-          <Text style={styles.heroName}>{userName}</Text>
-          <Text style={styles.heroSub}>{t("level_label")} {level} · {xp} XP · {xpToNext} {t("xp_to_next")}</Text>
+          <Text style={[styles.heroName, { fontFamily: bold }]}>{userName}</Text>
+          <Text style={[styles.heroSub, { fontFamily: semi }]}>{t("level_label")} {level} · {xp} XP · {xpToNext} {t("xp_to_next")}</Text>
 
           {/* XP bar */}
           <View style={styles.xpBarBg}>
@@ -248,9 +250,9 @@ export default function Profile() {
 
         {/* ── Stats row ────────────────────────────────────── */}
         <View style={styles.statsRow}>
-          <StatBox icon="checkmark-circle" label="Done Today"    value={completedToday} color="#7C3AED" theme={theme} />
-          <StatBox icon="flame"            label="Day Streak"    value={userStreak}     color="#10B981" theme={theme} />
-          <StatBox icon="list"             label={t("tab_habits")} value={habits.length} color="#D97706" theme={theme} />
+          <StatBox icon="checkmark-circle" label="Done Today"    value={completedToday} color="#7C3AED" theme={theme} fontBold={bold} fontSemi={semi} />
+          <StatBox icon="flame"            label="Day Streak"    value={userStreak}     color="#10B981" theme={theme} fontBold={bold} fontSemi={semi} />
+          <StatBox icon="list"             label={t("tab_habits")} value={habits.length} color="#D97706" theme={theme} fontBold={bold} fontSemi={semi} />
         </View>
 
         {/* ── New badge toast ──────────────────────────────── */}
@@ -267,7 +269,7 @@ export default function Profile() {
         {/* ── Achievements ─────────────────────────────────── */}
         <SectionCard theme={theme}>
           <View style={styles.achieveHeader}>
-            <Text style={styles.cardTitle}>🏅 Achievements</Text>
+            <Text style={[styles.cardTitle, { fontFamily: bold }]}>🏅 Achievements</Text>
             <Text style={styles.achieveSubtitle}>
               {earnedIds.length}/{ACHIEVEMENTS.length}
             </Text>
@@ -323,7 +325,7 @@ export default function Profile() {
               <View style={[styles.sectionIcon, { backgroundColor: "#EDE9FE" }]}>
                 <Ionicons name="body-outline" size={18} color="#7C3AED" />
               </View>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>{t("body_stats")}</Text>
+              <Text style={[styles.sectionTitle, { color: theme.text, fontFamily: bold }]}>{t("body_stats")}</Text>
             </View>
             <Ionicons name={editingHealth ? "chevron-up" : "chevron-down"} size={18} color="#aaa" />
           </TouchableOpacity>
@@ -394,7 +396,7 @@ export default function Profile() {
               <View style={[styles.sectionIcon, { backgroundColor: isDark ? "#2D1F4A" : "#EDE9FE" }]}>
                 <Ionicons name="settings-outline" size={18} color={theme.accent} />
               </View>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>{t("settings")}</Text>
+              <Text style={[styles.sectionTitle, { color: theme.text, fontFamily: bold }]}>{t("settings")}</Text>
             </View>
             <Ionicons name={showSettings ? "chevron-up" : "chevron-down"} size={18} color={theme.textMuted} />
           </TouchableOpacity>
@@ -517,14 +519,14 @@ function SectionCard({ children, theme }) {
   );
 }
 
-function StatBox({ icon, label, value, color, theme }) {
+function StatBox({ icon, label, value, color, theme, fontBold, fontSemi }) {
   return (
     <View style={[styles.statBox, { backgroundColor: theme?.card ?? "white", shadowColor: theme?.cardShadow ?? "#B478DC" }]}>
       <View style={[styles.statIcon, { backgroundColor: color + "22" }]}>
         <Ionicons name={icon} size={20} color={color} />
       </View>
-      <Text style={[styles.statValue, { color: theme?.text ?? "#2F3A4A" }]}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={[styles.statValue, { color: theme?.text ?? "#2F3A4A", fontFamily: fontBold }]}>{value}</Text>
+      <Text style={[styles.statLabel, { fontFamily: fontSemi }]}>{label}</Text>
     </View>
   );
 }

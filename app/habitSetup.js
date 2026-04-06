@@ -141,6 +141,7 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { habits as ALL_HABITS } from "../data/habits";
 import { useLanguage } from "../context/LanguageContext";
+import { useFontFamily } from "../constants/fonts";
 import { scheduleHabitReminder } from "../utils/habitNotifications";
 
 const formatThousands = (val) => {
@@ -170,6 +171,7 @@ export default function HabitSetup() {
   const { habit, emoji, tools, habitQueue } = useLocalSearchParams();
   const { habits, addHabit } = useHabits();
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
 
   const habitData = ALL_HABITS.find((h) => h.name === habit);
   const params = habitData?.params || [
@@ -370,8 +372,8 @@ export default function HabitSetup() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.emoji}>{emoji || "⭐"}</Text>
-          <Text style={styles.title}>{habitData?.nameKey ? t(habitData.nameKey) : habit}</Text>
-          <Text style={styles.subtitle}>{t("set_challenge")}</Text>
+          <Text style={[styles.title, { fontFamily: bold }]}>{habitData?.nameKey ? t(habitData.nameKey) : habit}</Text>
+          <Text style={[styles.subtitle, { fontFamily: semi }]}>{t("set_challenge")}</Text>
           {isFromQuiz && (
             <Text style={styles.quizProgress}>
               {t("setup_habits_left", { n: queue.length })}

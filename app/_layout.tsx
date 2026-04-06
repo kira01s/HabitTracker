@@ -9,14 +9,39 @@ import {
 
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import {
+  Quicksand_600SemiBold,
+  Quicksand_700Bold,
+} from "@expo-google-fonts/quicksand";
+import {
+  Nunito_600SemiBold,
+  Nunito_700Bold,
+} from "@expo-google-fonts/nunito";
+import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
+import { useEffect } from "react";
 
 import { AuthProvider } from "../context/authcontext";
 import { HabitProvider } from "../context/HabitContext";
 import { LanguageProvider } from "../context/LanguageContext";
 import { AppThemeProvider } from "../context/ThemeContext";
 
+SplashScreen.preventAutoHideAsync();
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const [fontsLoaded] = useFonts({
+    Quicksand_600SemiBold,
+    Quicksand_700Bold,
+    Nunito_600SemiBold,
+    Nunito_700Bold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded) SplashScreen.hideAsync();
+  }, [fontsLoaded]);
+
+  if (!fontsLoaded) return null;
 
   return (
     <AppThemeProvider>

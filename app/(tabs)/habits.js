@@ -14,6 +14,7 @@ import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
 import { habits as ALL_HABITS } from "../../data/habits";
+import { useFontFamily } from "../../constants/fonts";
 
 const CATEGORIES = [
   "All",
@@ -57,6 +58,7 @@ export default function Habits() {
   const { habits: activeHabits } = useHabits();
   const { t } = useLanguage();
   const { isDark, theme } = useTheme();
+  const { bold, semi } = useFontFamily();
 
   const filtered = ALL_HABITS.filter((h) => {
     const translatedName = h.nameKey ? t(h.nameKey) : h.name;
@@ -93,14 +95,14 @@ export default function Habits() {
       {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backText}>← {t("back")}</Text>
+          <Text style={[styles.backText, { fontFamily: semi }]}>← {t("back")}</Text>
         </TouchableOpacity>
 
         <View style={styles.headerRow}>
           <View style={{ flex: 1, marginRight: 12 }}>
-            <Text style={styles.subtitle}>{t("lets_grow")}</Text>
+            <Text style={[styles.subtitle, { fontFamily: semi }]}>{t("lets_grow")}</Text>
             <Text
-              style={[styles.title, { color: theme.text }]}
+              style={[styles.title, { color: theme.text, fontFamily: bold }]}
               numberOfLines={2}
               adjustsFontSizeToFit
               minimumFontScale={0.75}
@@ -113,7 +115,7 @@ export default function Habits() {
             onPress={() => router.push("/createHabit")}
             activeOpacity={0.8}
           >
-            <Text style={styles.addBtnText}>＋</Text>
+            <Text style={[styles.addBtnText, { fontFamily: bold }]}>＋</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -200,7 +202,7 @@ export default function Habits() {
               style={styles.createBtn}
               onPress={() => router.push("/createHabit")}
             >
-              <Text style={styles.createBtnText}>{t("create_custom")}</Text>
+              <Text style={[styles.createBtnText, { fontFamily: bold }]}>{t("create_custom")}</Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -242,7 +244,7 @@ export default function Habits() {
                   <Text
                     style={[
                       styles.cardName,
-                      { color: theme.text },
+                      { color: theme.text, fontFamily: bold },
                       added && { color: theme.textMuted },
                     ]}
                   >

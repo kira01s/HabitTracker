@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { C, T, S, R, cardBase } from "../../constants/ds";
+import { useFontFamily } from "../../constants/fonts";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -152,6 +153,7 @@ function HeaderCard({
   onPressRank,
 }) {
   const { t, language } = useLanguage();
+  const { bold, semi } = useFontFamily();
   const total = habits.length;
   const remaining = total - completedToday;
   const pct = total > 0 ? Math.round((completedToday / total) * 100) : 0;
@@ -186,8 +188,8 @@ function HeaderCard({
       {/* Top row: greeting + date */}
       <View style={hd.topRow}>
         <View>
-          <Text style={hd.greeting}>{t("home_greeting", { name: userName })}</Text>
-          <Text style={hd.date}>{dateStr}</Text>
+          <Text style={[hd.greeting, { fontFamily: bold }]}>{t("home_greeting", { name: userName })}</Text>
+          <Text style={[hd.date, { fontFamily: semi }]}>{dateStr}</Text>
         </View>
         <TouchableOpacity
           style={hd.rankBadge}
@@ -201,7 +203,7 @@ function HeaderCard({
       <View style={hd.progressRow}>
         <CircularProgress value={completedToday} total={total || 1} size={96} />
         <View style={hd.progressInfo}>
-          <Text style={hd.leftText}>{leftText}</Text>
+          <Text style={[hd.leftText, { fontFamily: bold }]}>{leftText}</Text>
           <View style={hd.bar}>
             <View style={[hd.barFill, { width: `${pct}%` }]} />
           </View>
@@ -235,7 +237,7 @@ function HeaderCard({
       >
         <View style={hd.addBtn}>
           <Ionicons name="add" size={18} color="white" />
-          <Text style={hd.addTxt}>{t("home_add_habit")}</Text>
+          <Text style={[hd.addTxt, { fontFamily: bold }]}>{t("home_add_habit")}</Text>
         </View>
       </TouchableOpacity>
     </LinearGradient>
@@ -1785,6 +1787,7 @@ const sched = StyleSheet.create({
 function HabitCard({ habit, index, onComplete, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
   const completed = habit.lastCompletedDate === TODAY;
   const { scale, pulse } = usePulse(0.88);
   return (
@@ -1796,7 +1799,7 @@ function HabitCard({ habit, index, onComplete, onEdit }) {
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
-          <Text style={[cd.name, { color: theme.text }]}>{getHabitDisplayName(habit, t)}</Text>
+          <Text style={[cd.name, { color: theme.text, fontFamily: bold }]}>{getHabitDisplayName(habit, t)}</Text>
           {getGoalSummary(habit) ? (
             <Text style={{ fontSize: 11, color: "#9CA3AF", marginTop: 1 }}>
               {getGoalSummary(habit)}
@@ -2547,6 +2550,7 @@ export default function Home() {
     importHabits,
   } = useHabits();
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
   const { user } = useAuth();
   const { isDark, theme } = useTheme();
   const {
@@ -2875,7 +2879,7 @@ export default function Home() {
         {habits.length > 0 ? (
           <>
             <View style={styles.sectionRow}>
-              <Text style={styles.section}>{t("habits_section")}</Text>
+              <Text style={[styles.section, { fontFamily: semi }]}>{t("habits_section")}</Text>
               {habits.length > 1 && (
                 <TouchableOpacity
                   style={styles.reorderBtn}
@@ -2896,8 +2900,8 @@ export default function Home() {
               style={styles.emptyImage}
               resizeMode="contain"
             />
-            <Text style={styles.emptyTitle}>{t("no_habits_title")}</Text>
-            <Text style={styles.emptySubtitle}>{t("no_habits_subtitle")}</Text>
+            <Text style={[styles.emptyTitle, { fontFamily: bold }]}>{t("no_habits_title")}</Text>
+            <Text style={[styles.emptySubtitle, { fontFamily: semi }]}>{t("no_habits_subtitle")}</Text>
 
             <View style={styles.emptyFeatures}>
               <View style={styles.emptyFeatureChip}>
@@ -2919,7 +2923,7 @@ export default function Home() {
               onPress={() => router.push("/(tabs)/habits")}
               activeOpacity={0.85}
             >
-              <Text style={styles.emptyBtnText}>{t("add_first_habit")}</Text>
+              <Text style={[styles.emptyBtnText, { fontFamily: bold }]}>{t("add_first_habit")}</Text>
             </TouchableOpacity>
           </View>
         )}

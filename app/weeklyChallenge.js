@@ -23,6 +23,7 @@ import {
   useWeeklyChallenge,
 } from "../components/home/useWeeklyChallenge";
 import { useLanguage } from "../context/LanguageContext";
+import { useFontFamily } from "../constants/fonts";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -286,6 +287,7 @@ const cr = StyleSheet.create({
 // ─── TrackerCard ──────────────────────────────────────────────────────────────
 function TrackerCard({ challenge, doneDates, onMarkToday, onUnmarkToday, onRemove, reminder, onReminder }) {
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
   const weekDays = getWeekDates();
   const doneSet = new Set(doneDates);
   const todayISO = new Date().toISOString().split("T")[0];
@@ -363,8 +365,8 @@ function TrackerCard({ challenge, doneDates, onMarkToday, onUnmarkToday, onRemov
             <Text style={tc.emoji}>{challenge.emoji}</Text>
           </View>
           <View style={tc.headerText}>
-            <Text style={tc.challengeTitle}>{challenge.title}</Text>
-            <Text style={tc.challengeDesc} numberOfLines={2}>{challenge.desc}</Text>
+            <Text style={[tc.challengeTitle, { fontFamily: bold }]}>{challenge.title}</Text>
+            <Text style={[tc.challengeDesc, { fontFamily: semi }]} numberOfLines={2}>{challenge.desc}</Text>
           </View>
         </View>
       </LinearGradient>
@@ -855,6 +857,7 @@ const rm = StyleSheet.create({
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function WeeklyChallengePage() {
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef(null);
 
@@ -977,8 +980,8 @@ export default function WeeklyChallengePage() {
           <Ionicons name="chevron-back" size={24} color="#1F2937" />
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: "center" }}>
-          <Text style={s.headerTitle}>{t("wc_screen_title")}</Text>
-          <Text style={s.headerSub}>
+          <Text style={[s.headerTitle, { fontFamily: bold }]}>{t("wc_screen_title")}</Text>
+          <Text style={[s.headerSub, { fontFamily: semi }]}>
             {selectedChallenges.length === 0
               ? t("wc_screen_subtitle")
               : selectedChallenges.length === 1
