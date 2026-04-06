@@ -280,7 +280,7 @@ export default function Profile() {
             {ACHIEVEMENTS.map((a) => {
               const earned = earnedIds.includes(a.id);
               return (
-                <View
+                <TouchableOpacity
                   key={a.id}
                   style={[
                     styles.badgeChip,
@@ -288,15 +288,25 @@ export default function Profile() {
                       ? { backgroundColor: a.color + "18", borderColor: a.color + "55" }
                       : { backgroundColor: "#F3F4F6", borderColor: "#E5E7EB" },
                   ]}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    if (!earned) {
+                      Alert.alert(
+                        `🔒 ${a.name}`,
+                        a.desc,
+                        [{ text: "OK" }]
+                      );
+                    }
+                  }}
                 >
                   <Text style={[styles.badgeChipEmoji, !earned && { opacity: 0.35 }]}>
                     {earned ? a.emoji : "🔒"}
                   </Text>
                   <Text style={[styles.badgeChipName, !earned && { color: "#9CA3AF" }]}
                     numberOfLines={1}>
-                    {earned ? a.name : "???"}
+                    {earned ? a.name : a.name}
                   </Text>
-                </View>
+                </TouchableOpacity>
               );
             })}
           </ScrollView>
@@ -596,7 +606,7 @@ const styles = StyleSheet.create({
     padding: 4,
     backgroundColor: "rgba(255,255,255,0.35)",
     marginBottom: 18,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.25,
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 8 },
@@ -825,7 +835,7 @@ const styles = StyleSheet.create({
   },
   unitToggleBtnActive: {
     backgroundColor: "white",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.08,
     shadowRadius: 4,
     elevation: 2,
@@ -887,7 +897,7 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     backgroundColor: "white",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.15,
     shadowRadius: 3,
     elevation: 2,
@@ -934,12 +944,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "#1C1028",
+    backgroundColor: "#1F2937",
     borderRadius: 16,
     marginHorizontal: 20,
     marginBottom: 12,
     padding: 14,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.2,
     shadowRadius: 12,
     elevation: 6,
@@ -976,7 +986,7 @@ const styles = StyleSheet.create({
   badgeChipName: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     textAlign: "center",
   },
 

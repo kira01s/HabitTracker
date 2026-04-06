@@ -47,7 +47,7 @@ const notesStyle = StyleSheet.create({
     borderRadius: 25,
     padding: 20,
     marginBottom: 16,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.07,
     shadowRadius: 10,
     elevation: 3,

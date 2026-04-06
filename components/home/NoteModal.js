@@ -128,8 +128,8 @@ const nm = StyleSheet.create({
     marginBottom: 18,
   },
   emoji: { fontSize: 32 },
-  title: { fontSize: 16, fontWeight: "800", color: "#1C1028" },
-  subtitle: { fontSize: 13, color: "#9B72CF", marginTop: 2, fontWeight: "500" },
+  title: { fontSize: 16, fontWeight: "800", color: "#1F2937" },
+  subtitle: { fontSize: 13, color: "#7C3AED", marginTop: 2, fontWeight: "500" },
   closeBtn: { padding: 6 },
   closeTxt: { fontSize: 16, color: "#C4B5FD", fontWeight: "700" },
   input: {

@@ -612,7 +612,7 @@ const cp = StyleSheet.create({
   calChip: {
     flex: 1, backgroundColor: "white", borderRadius: 10,
     borderTopWidth: 3, padding: 8, alignItems: "center",
-    shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
+    shadowColor: "#6D28D9", shadowOpacity: 0.05, shadowRadius: 4, elevation: 1,
   },
   calChipLabel: { fontSize: 10, color: "#9CA3AF", fontWeight: "600", marginBottom: 2 },
   calChipVal: { fontSize: 15, fontWeight: "800" },
@@ -795,7 +795,7 @@ const tc = StyleSheet.create({
   title: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#9B72CF",
+    color: "#7C3AED",
     letterSpacing: 0.4,
     marginBottom: 6,
     textTransform: "uppercase",
@@ -880,7 +880,7 @@ const lv = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: "800",
-    color: "#1C1028",
+    color: "#1F2937",
     letterSpacing: -0.4,
     marginBottom: 16,
   },
@@ -1320,10 +1320,10 @@ const cd = StyleSheet.create({
   name: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     letterSpacing: -0.2,
   },
-  streak: { fontSize: 11, color: "#9B72CF", marginTop: 1, fontWeight: "500" },
+  streak: { fontSize: 11, color: "#7C3AED", marginTop: 1, fontWeight: "500" },
   editTxt: { fontSize: 12, color: "#C4B5FD", fontWeight: "600" },
   doneBadge: {
     backgroundColor: "#F0FDF4",
@@ -2390,6 +2390,63 @@ function LanguageHabitCard({ habit, index, onComplete, onEdit }) {
   );
 }
 
+// ─── StreakMilestoneToast ─────────────────────────────────────
+function StreakMilestoneToast({ visible, streak, emoji }) {
+  const { t } = useLanguage();
+  const scale = useRef(new Animated.Value(0.7)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (visible) {
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1, useNativeDriver: true, tension: 120, friction: 7 }),
+        Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(scale, { toValue: 0.7, duration: 200, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0, duration: 200, useNativeDriver: true }),
+      ]).start();
+    }
+  }, [visible]);
+
+  if (!visible) return null;
+  return (
+    <Animated.View style={[st.wrap, { transform: [{ scale }], opacity }]} pointerEvents="none">
+      <Text style={st.emoji}>{emoji}</Text>
+      <View>
+        <Text style={st.label}>{t("home_streak_milestone")}</Text>
+        <Text style={st.value}>🔥 {streak} {t("home_streak_days")}</Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+const st = StyleSheet.create({
+  wrap: {
+    position: "absolute",
+    top: "38%",
+    alignSelf: "center",
+    backgroundColor: "#1F2937",
+    borderRadius: 24,
+    paddingVertical: 18,
+    paddingHorizontal: 28,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.4,
+    shadowRadius: 20,
+    elevation: 16,
+    borderWidth: 1,
+    borderColor: "rgba(167,139,250,0.3)",
+    zIndex: 999,
+  },
+  emoji: { fontSize: 40 },
+  label: { fontSize: 11, color: "#A78BFA", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
+  value: { fontSize: 22, color: "white", fontWeight: "800", marginTop: 2 },
+});
+
 // ─── UndoSnackbar ─────────────────────────────────────────────
 function UndoSnackbar({ visible, habitName, onUndo }) {
   const { t } = useLanguage();
@@ -2443,7 +2500,7 @@ const sn = StyleSheet.create({
     borderRadius: 20,
     paddingVertical: 14,
     paddingHorizontal: 18,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.4,
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 8 },
@@ -2505,6 +2562,7 @@ export default function Home() {
   const [undoState, setUndoState] = useState(null);
   const [moodCount, setMoodCount] = useState(0);
   const [achieveToast, setAchieveToast] = useState(null);
+  const [streakToast, setStreakToast] = useState(null);
   const triggerAchievementCheck = async (latestXp) => {
     const { newlyEarned } = await checkAndSaveAchievements({
       habits,
@@ -2594,6 +2652,15 @@ export default function Home() {
     setUndoState(null);
   };
 
+  const checkStreakMilestone = (newStreak) => {
+    const MILESTONES = [7, 14, 30, 50, 100];
+    if (MILESTONES.includes(newStreak)) {
+      const emoji = newStreak >= 100 ? "🏆" : newStreak >= 50 ? "💎" : newStreak >= 30 ? "🔥" : "⭐";
+      setStreakToast({ streak: newStreak, emoji });
+      setTimeout(() => setStreakToast(null), 4000);
+    }
+  };
+
   const doComplete = async (index) => {
     const h = habits[index];
     if (!h || h.lastCompletedDate === TODAY) return;
@@ -2601,7 +2668,9 @@ export default function Home() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     await completeHabit(id);
     let newXp = await addXP(10);
+    const prevStreak = userStreak;
     markStreakToday();
+    checkStreakMilestone(prevStreak + 1);
     showUndo(id, getHabitDisplayName(h, t));
     if (completedToday + 1 === habits.length && habits.length > 0) {
       newXp = await addXP(50);
@@ -2873,6 +2942,11 @@ export default function Home() {
         habitName={undoState?.name}
         onUndo={handleUndo}
       />
+      <StreakMilestoneToast
+        visible={streakToast !== null}
+        streak={streakToast?.streak}
+        emoji={streakToast?.emoji}
+      />
       {achieveToast && (
         <View style={styles.achieveToast} pointerEvents="none">
           <Text style={styles.achieveToastEmoji}>{achieveToast.emoji}</Text>
@@ -2900,7 +2974,7 @@ const styles = StyleSheet.create({
   section: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#9B72CF",
+    color: "#7C3AED",
     letterSpacing: 1,
     textTransform: "uppercase",
   },
@@ -2923,14 +2997,14 @@ const styles = StyleSheet.create({
     bottom: 100,
     left: 20,
     right: 20,
-    backgroundColor: "#1C1028",
+    backgroundColor: "#1F2937",
     borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.25,
     shadowRadius: 12,
     elevation: 8,
@@ -2972,14 +3046,14 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 22,
     fontWeight: "800",
-    color: "#1C1028",
+    color: "#1F2937",
     textAlign: "center",
     letterSpacing: -0.4,
     marginBottom: 8,
   },
   emptySubtitle: {
     fontSize: 14,
-    color: "#9B72CF",
+    color: "#7C3AED",
     textAlign: "center",
     lineHeight: 22,
     paddingHorizontal: 10,

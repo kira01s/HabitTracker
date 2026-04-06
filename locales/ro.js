@@ -295,6 +295,9 @@ export default {
   home_schedule_active: "{{day}} — hai să facem! 💪",
   home_schedule_rest: "{{day}} — zi de odihnă 😌",
   home_schedule_gym: "{{day}} — zi de {{note}} 💪",
+  // Streak milestones
+  home_streak_milestone: "Jalon de serie!",
+  home_streak_days: "zile la rând",
   // Undo snackbar
   home_undo: "Anulează",
   home_encourage_0: "Continuă! 💪",

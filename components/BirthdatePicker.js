@@ -148,7 +148,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "transparent",
   },
-  fieldTxt:         { fontSize: 15, color: "#1C1028", fontWeight: "600" },
+  fieldTxt:         { fontSize: 15, color: "#1F2937", fontWeight: "600" },
   fieldPlaceholder: { fontSize: 15, color: "#C4C4C4" },
   arrow:            { fontSize: 12, fontWeight: "700" },
   popup: {
@@ -158,7 +158,7 @@ const s = StyleSheet.create({
     marginTop: 6,
     borderWidth: 1,
     borderColor: "#E5E7EB",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.09,
     shadowRadius: 12,
     elevation: 5,

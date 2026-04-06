@@ -39,7 +39,7 @@ const styles = StyleSheet.create({
   },
 
   button: {
-    backgroundColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 16,

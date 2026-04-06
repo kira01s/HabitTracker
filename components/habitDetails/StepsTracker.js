@@ -311,7 +311,7 @@ const s = StyleSheet.create({
     paddingBottom: 10,
   },
   permEmoji: { fontSize: 32, marginTop: 2 },
-  permTitle: { fontSize: 15, fontWeight: "800", color: "#1C1028", marginBottom: 4 },
+  permTitle: { fontSize: 15, fontWeight: "800", color: "#1F2937", marginBottom: 4 },
   permSub: { fontSize: 13, color: "#6B7280", lineHeight: 19 },
   permBtn: {
     marginHorizontal: 20,

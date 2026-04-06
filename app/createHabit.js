@@ -452,7 +452,7 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     borderRadius: 25,
     padding: 22,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.06,
     shadowRadius: 8,
   },
@@ -483,7 +483,7 @@ const styles = StyleSheet.create({
   emojiBtnActive: {
     backgroundColor: "#FFE8F0",
     borderWidth: 2,
-    borderColor: "#FF7A8A",
+    borderColor: "#7C3AED",
   },
 
   emojiOption: {
@@ -513,7 +513,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: "white",
     borderWidth: 2,
-    borderColor: "#FF7A8A",
+    borderColor: "#7C3AED",
     textAlign: "center",
     textAlignVertical: "center",
   },
@@ -579,7 +579,7 @@ const styles = StyleSheet.create({
 
   unitText: {
     fontSize: 13,
-    color: "#FF7A8A",
+    color: "#7C3AED",
     fontWeight: "700",
   },
 
@@ -605,7 +605,7 @@ const styles = StyleSheet.create({
   },
 
   quickChipActive: {
-    backgroundColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
   },
 
   quickChipText: {
@@ -633,7 +633,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   scheduleBtnActive: {
-    backgroundColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
   },
   scheduleBtnTxt: {
     fontSize: 13,
@@ -658,8 +658,8 @@ const styles = StyleSheet.create({
     borderColor: "#E5E7EB",
   },
   dayChipActive: {
-    backgroundColor: "#FF7A8A",
-    borderColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
+    borderColor: "#7C3AED",
   },
   dayChipTxt: {
     fontSize: 13,
@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
   tplDuration: { fontSize: 11, color: "#A78BFA", fontWeight: "600" },
 
   button: {
-    backgroundColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
     padding: 18,
     borderRadius: 25,
     alignItems: "center",

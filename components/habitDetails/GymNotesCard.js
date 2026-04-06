@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   gymCardTitle: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     marginBottom: 14,
   },
   gymDayRow: {
@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: "600",
-    color: "#1C1028",
+    color: "#1F2937",
   },
   gymNoteEmpty: {
     color: "#D1D5DB",

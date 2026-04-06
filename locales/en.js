@@ -296,6 +296,9 @@ export default {
   home_schedule_active: "{{day}} — let's do it! 💪",
   home_schedule_rest: "{{day}} — rest day 😌",
   home_schedule_gym: "{{day}} — {{note}} day 💪",
+  // Streak milestones
+  home_streak_milestone: "Streak Milestone!",
+  home_streak_days: "days streak",
   // Undo snackbar
   home_undo: "Undo",
   home_encourage_0: "Keep it up! 💪",

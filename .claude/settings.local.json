@@ -5,7 +5,9 @@
       "Bash(node -e \"require\\(''./locales/ro.js''\\); console.log\\(''ro.js OK''\\)\")",
       "Bash(node -e \"require\\(''./locales/ru.js''\\); console.log\\(''ru.js OK''\\)\")",
       "Bash(ls -la \"/c/Users/denis/HabitTracker/app/\\(tabs\\)/\")",
-      "Bash(head -n 500 \"c:\\\\Users\\\\denis\\\\HabitTracker\\\\app\\\\\\(tabs\\)\\\\home.js\")"
+      "Bash(head -n 500 \"c:\\\\Users\\\\denis\\\\HabitTracker\\\\app\\\\\\(tabs\\)\\\\home.js\")",
+      "Bash(xargs sed:*)",
+      "Bash(node -e ':*)"
     ]
   }
 }

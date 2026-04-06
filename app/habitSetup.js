@@ -115,23 +115,23 @@ const cal = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#F7F7F7", borderRadius: 15, paddingHorizontal: 14, paddingVertical: 14 },
   fieldTxt: { fontSize: 15, color: "#333", fontWeight: "600" },
   fieldPlaceholder: { fontSize: 15, color: "#bbb" },
-  fieldArrow: { fontSize: 12, color: "#9B72CF", fontWeight: "700" },
-  popup: { backgroundColor: "white", borderRadius: 16, padding: 12, marginTop: 6, borderWidth: 1, borderColor: "#E5E7EB", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 8, elevation: 4 },
+  fieldArrow: { fontSize: 12, color: "#7C3AED", fontWeight: "700" },
+  popup: { backgroundColor: "white", borderRadius: 16, padding: 12, marginTop: 6, borderWidth: 1, borderColor: "#E5E7EB", shadowColor: "#6D28D9", shadowOpacity: 0.08, shadowRadius: 8, elevation: 4 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
   navBtn: { padding: 6 },
-  navTxt: { fontSize: 22, color: "#9B72CF", fontWeight: "700", lineHeight: 24 },
+  navTxt: { fontSize: 22, color: "#7C3AED", fontWeight: "700", lineHeight: 24 },
   monthTxt: { fontSize: 14, fontWeight: "700", color: "#2F3A4A" },
   dayLabels: { flexDirection: "row", marginBottom: 4 },
   dayLbl: { flex: 1, textAlign: "center", fontSize: 11, fontWeight: "700", color: "#9CA3AF" },
   grid: { flexDirection: "row", flexWrap: "wrap" },
   cell: { width: "14.28%", aspectRatio: 1, alignItems: "center", justifyContent: "center", borderRadius: 50 },
-  cellSelected: { backgroundColor: "#FF7A8A" },
+  cellSelected: { backgroundColor: "#7C3AED" },
   cellPast: { opacity: 0.35 },
   cellTxt: { fontSize: 13, color: "#374151", fontWeight: "500" },
   cellTxtSelected: { color: "white", fontWeight: "700" },
   cellTxtPast: { color: "#9CA3AF" },
   clearBtn: { marginTop: 10, alignItems: "center", paddingVertical: 8, backgroundColor: "#FFF1F2", borderRadius: 10 },
-  clearTxt: { fontSize: 13, color: "#FF7A8A", fontWeight: "700" },
+  clearTxt: { fontSize: 13, color: "#7C3AED", fontWeight: "700" },
 });
 import { useHabits } from "../context/HabitContext";
 import { useFocusEffect } from "expo-router";
@@ -678,13 +678,13 @@ const styles = StyleSheet.create({
   },
   backArrow: {
     fontSize: 28,
-    color: "#9B72CF",
+    color: "#7C3AED",
     lineHeight: 28,
     marginRight: 2,
   },
   backText: {
     fontSize: 17,
-    color: "#9B72CF",
+    color: "#7C3AED",
     fontWeight: "600",
   },
   content: {
@@ -710,7 +710,7 @@ const styles = StyleSheet.create({
   },
   quizProgress: {
     fontSize: 13,
-    color: "#FF7A8A",
+    color: "#7C3AED",
     fontWeight: "600",
     marginBottom: 16,
   },
@@ -752,7 +752,7 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     borderRadius: 25,
     padding: 22,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.07,
     shadowRadius: 10,
     elevation: 3,
@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   },
   durationUnit: {
     fontSize: 14,
-    color: "#9B72CF",
+    color: "#7C3AED",
     fontWeight: "700",
   },
   durationSep: {
@@ -842,7 +842,7 @@ const styles = StyleSheet.create({
   },
   unitText: {
     fontSize: 13,
-    color: "#FF7A8A",
+    color: "#7C3AED",
     fontWeight: "700",
   },
   quickLabel: {
@@ -864,7 +864,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   quickChipActive: {
-    backgroundColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
   },
   quickChipText: {
     fontSize: 13,
@@ -875,7 +875,7 @@ const styles = StyleSheet.create({
     color: "white",
   },
   button: {
-    backgroundColor: "#FF7A8A",
+    backgroundColor: "#7C3AED",
     padding: 18,
     borderRadius: 25,
     alignItems: "center",
@@ -916,7 +916,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: "center",
   },
-  freqBtnActive: { backgroundColor: "#FF7A8A" },
+  freqBtnActive: { backgroundColor: "#7C3AED" },
   freqBtnTxt:    { fontSize: 13, fontWeight: "700", color: "#999" },
   freqBtnTxtActive: { color: "white" },
   dayRow: {
@@ -989,7 +989,7 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 10,
     backgroundColor: "white",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 2,

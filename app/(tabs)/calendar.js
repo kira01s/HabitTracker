@@ -90,7 +90,7 @@ export default function Calendar() {
     }, []),
   );
 
-  const todayStr = new Date().toDateString();
+  const todayStr = new Date().toISOString().split("T")[0];
   const year = displayDate.getFullYear();
   const month = displayDate.getMonth();
 
@@ -105,7 +105,7 @@ export default function Calendar() {
 
   const getDayStatus = (day) => {
     const d = new Date(year, month, day);
-    const key = d.toDateString();
+    const key = d.toISOString().split("T")[0];
     const isFuture = d > new Date() && key !== todayStr;
     if (isFuture) return "future";
     const entry = calendarLog[key];
@@ -183,7 +183,7 @@ export default function Calendar() {
   const nextMonth = () => setDisplayDate(new Date(year, month + 1, 1));
   const handleDayPress = (day) => setSelectedDay((prev) => (prev === day ? null : day));
 
-  const selectedKey = selectedDay ? new Date(year, month, selectedDay).toDateString() : null;
+  const selectedKey = selectedDay ? new Date(year, month, selectedDay).toISOString().split("T")[0] : null;
   const selectedEntry = selectedKey ? calendarLog[selectedKey] : null;
   const selectedCycleInfo = selectedDay
     ? getCycleDayInfo(new Date(year, month, selectedDay), cycleStartDate, menstrualDays)
@@ -248,7 +248,7 @@ export default function Calendar() {
               }
 
               const status = getDayStatus(day);
-              const dayKey = new Date(year, month, day).toDateString();
+              const dayKey = new Date(year, month, day).toISOString().split("T")[0];
               const isToday = dayKey === todayStr;
               const isSel = selectedDay === day;
               const cycleInfo = getCycleDayInfo(new Date(year, month, day), cycleStartDate, menstrualDays);
@@ -525,12 +525,12 @@ const styles = StyleSheet.create({
   pageTitle: {
     fontSize: 34,
     fontWeight: "800",
-    color: "#1C1028",
+    color: "#1F2937",
     letterSpacing: -0.5,
   },
   pageSubtitle: {
     fontSize: 14,
-    color: "#9B72CF",
+    color: "#7C3AED",
     fontWeight: "600",
     marginTop: 2,
   },
@@ -551,7 +551,7 @@ const styles = StyleSheet.create({
   },
   // Empty state
   cycleCardBigEmoji: { fontSize: 36, textAlign: "center", marginBottom: 8 },
-  cycleCardTitle: { fontSize: 18, fontWeight: "800", color: "#1C1028", textAlign: "center", marginBottom: 6 },
+  cycleCardTitle: { fontSize: 18, fontWeight: "800", color: "#1F2937", textAlign: "center", marginBottom: 6 },
   cycleCardDesc: { fontSize: 13, color: "#6B7280", textAlign: "center", lineHeight: 20, marginBottom: 18 },
   cycleCardBtn: {
     backgroundColor: "#FB7185",
@@ -564,7 +564,7 @@ const styles = StyleSheet.create({
   cyclePhaseRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
   cyclePhaseIcon: { width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   cyclePhaseEmoji: { fontSize: 24 },
-  cyclePhaseName: { fontSize: 17, fontWeight: "800", color: "#1C1028" },
+  cyclePhaseName: { fontSize: 17, fontWeight: "800", color: "#1F2937" },
   cyclePhaseDay: { fontSize: 12, color: "#6B7280", fontWeight: "500", marginTop: 2 },
   cycleBarBg: {
     height: 8, backgroundColor: "#F3F4F6", borderRadius: 6,
@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
   cycleCardOverdue: { borderTopWidth: 4, borderTopColor: "#FB7185" },
   cycleOverdueRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 },
   cycleOverdueEmoji: { fontSize: 28 },
-  cycleOverdueTitle: { fontSize: 16, fontWeight: "800", color: "#1C1028" },
+  cycleOverdueTitle: { fontSize: 16, fontWeight: "800", color: "#1F2937" },
   cycleOverdueSub: { fontSize: 12, color: "#6B7280", marginTop: 2, lineHeight: 17 },
   cycleOverdueBtns: { flexDirection: "row", gap: 10 },
   cycleOverdueBtnOutline: {
@@ -647,7 +647,7 @@ const styles = StyleSheet.create({
   monthTitle: {
     fontSize: 22,
     fontWeight: "800",
-    color: "#1C1028",
+    color: "#1F2937",
     letterSpacing: -0.3,
   },
   yearTxt: {
@@ -713,7 +713,7 @@ const styles = StyleSheet.create({
   detailDate: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     marginBottom: 12,
   },
   detailHabitRow: {
@@ -747,7 +747,7 @@ const styles = StyleSheet.create({
   detailCyclePhase: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
   },
   detailCycleDay: {
     fontSize: 12,
@@ -778,14 +778,14 @@ const styles = StyleSheet.create({
   legendTitle: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#9B72CF",
+    color: "#7C3AED",
     letterSpacing: 0.8,
     marginBottom: 10,
   },
   legendSubtitle: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#9B72CF",
+    color: "#7C3AED",
     letterSpacing: 0.8,
     marginBottom: 10,
   },
@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   summaryTitle: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#9B72CF",
+    color: "#7C3AED",
     letterSpacing: 0.5,
     textTransform: "uppercase",
     marginBottom: 14,

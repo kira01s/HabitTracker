@@ -110,7 +110,7 @@ const lt = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.2,
     shadowRadius: 8,
     elevation: 6,
@@ -183,7 +183,7 @@ const nw = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: "800",
-    color: "#1C1028",
+    color: "#1F2937",
     marginBottom: 8,
     textAlign: "center",
   },
@@ -205,7 +205,7 @@ const nw = StyleSheet.create({
     borderLeftWidth: 4,
   },
   prevEmoji: { fontSize: 20 },
-  prevTitle: { fontSize: 14, fontWeight: "600", color: "#1C1028", flex: 1 },
+  prevTitle: { fontSize: 14, fontWeight: "600", color: "#1F2937", flex: 1 },
   btnPrimary: {
     width: "100%",
     backgroundColor: "#7C3AED",
@@ -265,7 +265,7 @@ const cr = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 16,
   },
-  title: { fontSize: 20, fontWeight: "800", color: "#1C1028", marginBottom: 8, textAlign: "center" },
+  title: { fontSize: 20, fontWeight: "800", color: "#1F2937", marginBottom: 8, textAlign: "center" },
   sub: { fontSize: 14, color: "#6B7280", textAlign: "center", lineHeight: 20, marginBottom: 24 },
   btnRemove: {
     width: "100%",
@@ -462,7 +462,7 @@ const tc = StyleSheet.create({
     borderRadius: 16,
     overflow: "hidden",
     marginBottom: 10,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.08,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
@@ -606,7 +606,7 @@ const nc = StyleSheet.create({
     borderStyle: "dashed",
   },
   emoji: { fontSize: 44, marginBottom: 10 },
-  title: { fontSize: 17, fontWeight: "700", color: "#1C1028", marginBottom: 6 },
+  title: { fontSize: 17, fontWeight: "700", color: "#1F2937", marginBottom: 6 },
   sub: { fontSize: 13, color: "#6B7280", textAlign: "center", lineHeight: 19 },
 });
 
@@ -682,7 +682,7 @@ const hs = StyleSheet.create({
     backgroundColor: "#fff",
     borderRadius: 16,
     padding: 14,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 1,
@@ -701,7 +701,7 @@ const hs = StyleSheet.create({
   rowTitle: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#1C1028",
+    color: "#1F2937",
     marginBottom: 4,
   },
   barTrack: {
@@ -724,7 +724,7 @@ const hs = StyleSheet.create({
     gap: 8,
   },
   rateEmoji: { fontSize: 18 },
-  rateTxt: { flex: 1, fontSize: 13, fontWeight: "600", color: "#1C1028" },
+  rateTxt: { flex: 1, fontSize: 13, fontWeight: "600", color: "#1F2937" },
   ratePct: { fontSize: 18, fontWeight: "800", color: "#10B981" },
 });
 
@@ -827,13 +827,13 @@ const rm = StyleSheet.create({
     paddingBottom: 40,
     alignItems: "center",
   },
-  title: { fontSize: 20, fontWeight: "800", color: "#1C1028", marginBottom: 6 },
+  title: { fontSize: 20, fontWeight: "800", color: "#1F2937", marginBottom: 6 },
   sub: { fontSize: 14, color: "#6B7280", marginBottom: 24 },
   timePicker: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 28 },
   timeCol: { alignItems: "center", gap: 4 },
   arrow: { padding: 8 },
-  timeNum: { fontSize: 48, fontWeight: "800", color: "#1C1028", minWidth: 70, textAlign: "center" },
-  timeSep: { fontSize: 40, fontWeight: "800", color: "#1C1028", marginBottom: 4 },
+  timeNum: { fontSize: 48, fontWeight: "800", color: "#1F2937", minWidth: 70, textAlign: "center" },
+  timeSep: { fontSize: 40, fontWeight: "800", color: "#1F2937", marginBottom: 4 },
   btnSet: {
     width: "100%",
     backgroundColor: "#7C3AED",
@@ -974,7 +974,7 @@ export default function WeeklyChallengePage() {
           style={s.backBtn}
           activeOpacity={0.7}
         >
-          <Ionicons name="chevron-back" size={24} color="#1C1028" />
+          <Ionicons name="chevron-back" size={24} color="#1F2937" />
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: "center" }}>
           <Text style={s.headerTitle}>{t("wc_screen_title")}</Text>
@@ -988,7 +988,7 @@ export default function WeeklyChallengePage() {
         </View>
         {selectedChallenges.length > 0 ? (
           <TouchableOpacity onPress={handleShare} style={s.backBtn} activeOpacity={0.7}>
-            <Ionicons name="share-outline" size={20} color="#1C1028" />
+            <Ionicons name="share-outline" size={20} color="#1F2937" />
           </TouchableOpacity>
         ) : (
           <View style={{ width: 40 }} />
@@ -1231,7 +1231,7 @@ const s = StyleSheet.create({
   headerTitle: {
     fontSize: 18,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     textAlign: "center",
   },
   headerSub: {
@@ -1284,7 +1284,7 @@ const s = StyleSheet.create({
     padding: 12,
     marginBottom: 6,
     backgroundColor: "#fff",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.05,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
@@ -1302,7 +1302,7 @@ const s = StyleSheet.create({
   },
   challengeEmoji: { fontSize: 20 },
   challengeText: { flex: 1 },
-  challengeTitle: { fontSize: 14, fontWeight: "700", color: "#1C1028" },
+  challengeTitle: { fontSize: 14, fontWeight: "700", color: "#1F2937" },
   challengeDesc: {
     fontSize: 12,
     color: "#374151",
@@ -1330,7 +1330,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   statItem: { flex: 1, alignItems: "center" },
-  statNum: { fontSize: 20, fontWeight: "800", color: "#1C1028" },
+  statNum: { fontSize: 20, fontWeight: "800", color: "#1F2937" },
   statLbl: { fontSize: 10, color: "#6B7280", marginTop: 1 },
   statDivider: { width: 1, height: 30, backgroundColor: "#E5E7EB", marginHorizontal: 12 },
   // Search
@@ -1343,12 +1343,12 @@ const s = StyleSheet.create({
     paddingVertical: 9,
     marginBottom: 12,
     gap: 8,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.04,
     shadowRadius: 4,
     elevation: 1,
   },
-  searchInput: { flex: 1, fontSize: 14, color: "#1C1028", padding: 0 },
+  searchInput: { flex: 1, fontSize: 14, color: "#1F2937", padding: 0 },
   // Difficulty tags
   diffRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
   diffDot: { width: 6, height: 6, borderRadius: 3 },
@@ -1377,7 +1377,7 @@ const s = StyleSheet.create({
   },
   tabActive: {
     backgroundColor: "#fff",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.08,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },

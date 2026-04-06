@@ -300,7 +300,7 @@ export default function HabitDetails() {
             </TouchableOpacity>
           ) : (
             <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-              <Ionicons name="chevron-back" size={22} color="#9B72CF" />
+              <Ionicons name="chevron-back" size={22} color="#7C3AED" />
               <Text style={styles.backText}>{t("back")}</Text>
             </TouchableOpacity>
           )}
@@ -718,7 +718,7 @@ const styles = StyleSheet.create({
   calorieToolTitle: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     marginBottom: 2,
   },
   calorieToolSub: {
@@ -732,7 +732,7 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     padding: 20,
     marginBottom: 16,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.07,
     shadowRadius: 10,
     elevation: 3,
@@ -836,7 +836,7 @@ const styles = StyleSheet.create({
   },
   backText: {
     fontSize: 17,
-    color: "#9B72CF",
+    color: "#7C3AED",
     fontWeight: "600",
     marginLeft: 2,
   },
@@ -848,7 +848,7 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     padding: 20,
     borderRadius: 25,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.07,
     shadowRadius: 10,
     elevation: 3,
@@ -962,7 +962,7 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 10,
     backgroundColor: "white",
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 2,
@@ -1036,7 +1036,7 @@ const styles = StyleSheet.create({
   gymCardTitle: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#1C1028",
+    color: "#1F2937",
     marginBottom: 14,
   },
   gymDayRow: {
@@ -1084,7 +1084,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: "600",
-    color: "#1C1028",
+    color: "#1F2937",
   },
   gymNoteEmpty: {
     color: "#D1D5DB",
@@ -1141,7 +1141,7 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     padding: 20,
     borderRadius: 25,
-    shadowColor: "#000",
+    shadowColor: "#6D28D9",
     shadowOpacity: 0.07,
     shadowRadius: 10,
     elevation: 3,

@@ -297,6 +297,9 @@ export default {
   home_schedule_active: "{{day}} — вперёд! 💪",
   home_schedule_rest: "{{day}} — день отдыха 😌",
   home_schedule_gym: "{{day}} — день {{note}} 💪",
+  // Streak milestones
+  home_streak_milestone: "Достижение серии!",
+  home_streak_days: "дней подряд",
   // Undo snackbar
   home_undo: "Отменить",
   home_encourage_0: "Продолжай! 💪",
