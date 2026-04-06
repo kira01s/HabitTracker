@@ -2654,6 +2654,7 @@ export default function Home() {
   useFocusEffect(useCallback(() => { reloadWeeklyChallenge(); }, [reloadWeeklyChallenge]));
   const [showLevels, setShowLevels] = useState(false);
   const [showReorder, setShowReorder] = useState(false);
+  const [activeCategory, setActiveCategory] = useState("All");
 
   const handleSaveOrder = async (newOrder) => {
     setShowReorder(false);
@@ -2841,6 +2842,20 @@ export default function Home() {
     );
   };
 
+  // ── Category filter ──────────────────────────────────────────
+  const habitCategories = ["All", ...Array.from(new Set(
+    habits.map(h => {
+      const def = ALL_HABITS.find(a => a.name === h.name);
+      return def?.category ?? h.category ?? null;
+    }).filter(Boolean)
+  ))];
+  const filteredHabits = activeCategory === "All"
+    ? habits
+    : habits.filter((h, _) => {
+        const def = ALL_HABITS.find(a => a.name === h.name);
+        return (def?.category ?? h.category) === activeCategory;
+      });
+
   const renderCard = (habit, index) => (
     <SwipeableCard
       key={habit.name + index}
@@ -2925,7 +2940,40 @@ export default function Home() {
                 </TouchableOpacity>
               )}
             </View>
-            {habits.map((habit, index) => renderCard(habit, index))}
+
+            {/* Category chips — only show if more than 1 category */}
+            {habitCategories.length > 2 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginBottom: 8 }}
+                contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}
+              >
+                {habitCategories.map(cat => (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => setActiveCategory(cat)}
+                    style={[
+                      styles.catChip,
+                      activeCategory === cat && styles.catChipActive,
+                    ]}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[
+                      styles.catChipTxt,
+                      activeCategory === cat && styles.catChipTxtActive,
+                    ]}>
+                      {cat === "All" ? t("home_cat_all") : t(`cat_${cat.toLowerCase().replace(" ", "_")}`) || cat}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
+            {filteredHabits.map((habit, _) => {
+              const realIndex = habits.indexOf(habit);
+              return renderCard(habit, realIndex);
+            })}
           </>
         ) : (
           <View style={styles.empty}>
@@ -3029,6 +3077,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: "#7C3AED",
+  },
+  catChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: "#EDE9FE",
+  },
+  catChipActive: {
+    backgroundColor: "#7C3AED",
+  },
+  catChipTxt: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#7C3AED",
+  },
+  catChipTxtActive: {
+    color: "#fff",
   },
   achieveToast: {
     position: "absolute",

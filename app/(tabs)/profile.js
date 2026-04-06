@@ -1,8 +1,10 @@
 import Constants from "expo-constants";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -25,6 +27,8 @@ import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
 import { ACHIEVEMENTS, checkAndSaveAchievements, loadEarnedAchievements } from "../../utils/achievements";
+import { cancelHabitReminder } from "../../utils/habitNotifications";
+import { pushToCloud, syncHabitLogs } from "../../services/firestoreSync";
 import BirthdatePicker from "../../components/BirthdatePicker";
 import { useFontFamily } from "../../constants/fonts";
 
@@ -47,7 +51,7 @@ function getLevelInfo(xp) {
 
 export default function Profile() {
   const { logout, deleteAccount, user } = useAuth();
-  const { habits } = useHabits();
+  const { habits, importHabits, updateHabit } = useHabits();
   const { t, language } = useLanguage();
   const { isDark, theme } = useTheme();
   const { bold, semi } = useFontFamily();
@@ -66,6 +70,10 @@ export default function Profile() {
   const [avatarUri, setAvatarUri]   = useState(null);
   const [earnedIds, setEarnedIds]   = useState([]);
   const [newBadge, setNewBadge]     = useState(null);
+  const [showNotifModal, setShowNotifModal] = useState(false);
+  const [notifPermission, setNotifPermission] = useState(null);
+  const [syncStatus, setSyncStatus] = useState(null); // null | "syncing" | "ok" | "error"
+  const [lastSync, setLastSync] = useState(null);
 
 
   useEffect(() => {
@@ -175,7 +183,41 @@ export default function Profile() {
     ]);
   };
 
-  const handleNotifications = () => Linking.openSettings();
+  const handleNotifications = async () => {
+    const { status } = await Notifications.getPermissionsAsync().catch(() => ({ status: "unknown" }));
+    setNotifPermission(status);
+    setShowNotifModal(true);
+  };
+
+  const handleCancelReminder = async (habit) => {
+    await cancelHabitReminder(habit.id ?? habit.name);
+    await updateHabit(habit.id ?? habit.name, {
+      params: { ...habit.params, reminder: undefined },
+    });
+  };
+
+  const handleSync = async () => {
+    if (!user?.uid || user.uid === "guest") {
+      Alert.alert(t("sync_guest_title"), t("sync_guest_msg"));
+      return;
+    }
+    setSyncStatus("syncing");
+    try {
+      const keys = ["selectedHabits", "calendarLog", "dailyMoods", "userXP", "userHealthData"];
+      for (const k of keys) {
+        const v = await AsyncStorage.getItem(k).catch(() => null);
+        if (v !== null) await pushToCloud(user.uid, k, v);
+      }
+      await syncHabitLogs(user.uid);
+      const now = new Date().toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+      setLastSync(now);
+      setSyncStatus("ok");
+      setTimeout(() => setSyncStatus(null), 3000);
+    } catch {
+      setSyncStatus("error");
+      setTimeout(() => setSyncStatus(null), 3000);
+    }
+  };
 
   const handlePrivacyPolicy = () => Linking.openURL(PRIVACY_POLICY_URL);
 
@@ -204,6 +246,97 @@ export default function Profile() {
       }
     } catch (e) {
       Alert.alert("Export failed", e.message);
+    }
+  };
+
+  const handleExportJSON = async () => {
+    try {
+      // Collect all habit logs
+      const logs = {};
+      for (const h of habits) {
+        const key = `habit_log_${h.id ?? h.name}`;
+        const raw = await AsyncStorage.getItem(key).catch(() => null);
+        if (raw) logs[h.id ?? h.name] = JSON.parse(raw);
+      }
+      // Collect other relevant keys
+      const extraKeys = ["calendarLog", "dailyMoods", "userXP", "userHealthData"];
+      const extras = {};
+      for (const k of extraKeys) {
+        const raw = await AsyncStorage.getItem(k).catch(() => null);
+        if (raw) extras[k] = JSON.parse(raw);
+      }
+      const backup = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        habits,
+        logs,
+        ...extras,
+      };
+      const json = JSON.stringify(backup, null, 2);
+      const path = FileSystem.documentDirectory + "habittracker_backup.json";
+      await FileSystem.writeAsStringAsync(path, json);
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(path, { mimeType: "application/json", dialogTitle: t("export_json_title") });
+      } else {
+        Alert.alert(t("export_json_title"), `${t("export_done")}\n${path}`);
+      }
+    } catch (e) {
+      Alert.alert(t("error"), e.message);
+    }
+  };
+
+  const handleImportJSON = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "application/json",
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      const uri = result.assets?.[0]?.uri;
+      if (!uri) return;
+      const raw = await FileSystem.readAsStringAsync(uri);
+      let backup;
+      try {
+        backup = JSON.parse(raw);
+      } catch {
+        Alert.alert(t("error"), t("import_invalid_file"));
+        return;
+      }
+      if (!backup.habits || !Array.isArray(backup.habits)) {
+        Alert.alert(t("error"), t("import_invalid_file"));
+        return;
+      }
+      Alert.alert(
+        t("import_json_title"),
+        t("import_confirm", { n: backup.habits.length }),
+        [
+          { text: t("cancel"), style: "cancel" },
+          {
+            text: t("import_replace"),
+            style: "destructive",
+            onPress: async () => {
+              await importHabits(backup.habits);
+              // Restore logs
+              if (backup.logs) {
+                for (const [key, val] of Object.entries(backup.logs)) {
+                  await AsyncStorage.setItem(`habit_log_${key}`, JSON.stringify(val));
+                }
+              }
+              // Restore extras
+              const extraKeys = ["calendarLog", "dailyMoods", "userXP", "userHealthData"];
+              for (const k of extraKeys) {
+                if (backup[k] !== undefined) {
+                  await AsyncStorage.setItem(k, JSON.stringify(backup[k]));
+                }
+              }
+              Alert.alert("", t("import_done", { n: backup.habits.length }));
+            },
+          },
+        ]
+      );
+    } catch (e) {
+      Alert.alert(t("error"), e.message);
     }
   };
 
@@ -424,9 +557,35 @@ export default function Profile() {
                 icon="download-outline"
                 iconBg="#F0FDF4"
                 iconColor="#16A34A"
-                label="Export Data"
+                label={t("export_csv")}
                 value="CSV"
                 onPress={handleExportCSV}
+                theme={theme}
+              />
+              <SettingRow
+                icon="cloud-download-outline"
+                iconBg="#EFF6FF"
+                iconColor="#2563EB"
+                label={t("export_json")}
+                value="JSON"
+                onPress={handleExportJSON}
+                theme={theme}
+              />
+              <SettingRow
+                icon="cloud-upload-outline"
+                iconBg="#FFF7ED"
+                iconColor="#EA580C"
+                label={t("import_json")}
+                onPress={handleImportJSON}
+                theme={theme}
+              />
+              <SettingRow
+                icon={syncStatus === "syncing" ? "sync-outline" : syncStatus === "ok" ? "checkmark-circle-outline" : syncStatus === "error" ? "alert-circle-outline" : "cloud-outline"}
+                iconBg={syncStatus === "ok" ? "#F0FDF4" : syncStatus === "error" ? "#FFF1F2" : "#EDE9FE"}
+                iconColor={syncStatus === "ok" ? "#16A34A" : syncStatus === "error" ? "#DC2626" : "#7C3AED"}
+                label={syncStatus === "syncing" ? t("sync_in_progress") : t("sync_now")}
+                value={lastSync ? `${t("sync_last")} ${lastSync}` : undefined}
+                onPress={handleSync}
                 theme={theme}
               />
               <SettingRow
@@ -502,6 +661,89 @@ export default function Profile() {
       </KeyboardAvoidingView>
     </LinearGradient>
 
+    {/* ── Notifications Modal ─────────────────────────── */}
+    <Modal
+      visible={showNotifModal}
+      animationType="slide"
+      transparent
+      onRequestClose={() => setShowNotifModal(false)}
+    >
+      <View style={styles.notifOverlay}>
+        <View style={[styles.notifSheet, { backgroundColor: theme.card }]}>
+          <View style={styles.notifHeader}>
+            <Text style={[styles.notifTitle, { color: theme.text }]}>{t("notifications")}</Text>
+            <TouchableOpacity onPress={() => setShowNotifModal(false)} style={styles.notifClose}>
+              <Ionicons name="close" size={22} color={theme.textMuted} />
+            </TouchableOpacity>
+          </View>
+
+          {notifPermission !== "granted" && (
+            <View style={styles.notifPermBanner}>
+              <Ionicons name="warning-outline" size={16} color="#D97706" />
+              <Text style={styles.notifPermText}>{t("notif_permission_denied")}</Text>
+              <TouchableOpacity onPress={() => Linking.openSettings()}>
+                <Text style={styles.notifPermLink}>{t("notif_open_settings")}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {(() => {
+            const habitsWithReminders = habits.filter(h => h.params?.reminder);
+            if (habitsWithReminders.length === 0) {
+              return (
+                <View style={styles.notifEmpty}>
+                  <Text style={styles.notifEmptyEmoji}>🔕</Text>
+                  <Text style={[styles.notifEmptyText, { color: theme.textMuted }]}>
+                    {t("notif_none_configured")}
+                  </Text>
+                  <Text style={[styles.notifEmptyHint, { color: theme.textMuted }]}>
+                    {t("notif_configure_hint")}
+                  </Text>
+                </View>
+              );
+            }
+            return (
+              <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+                {habitsWithReminders.map(h => {
+                  const r = h.params.reminder;
+                  const hh = String(r.hour ?? 8).padStart(2, "0");
+                  const mm = String(r.minute ?? 0).padStart(2, "0");
+                  return (
+                    <View key={h.id ?? h.name} style={[styles.notifRow, { borderBottomColor: isDark ? "#2D1F4A" : "#F3F0FF" }]}>
+                      <Text style={styles.notifRowEmoji}>{h.emoji}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.notifRowName, { color: theme.text }]} numberOfLines={1}>
+                          {h.nameKey ? t(h.nameKey) : h.name}
+                        </Text>
+                        <Text style={[styles.notifRowTime, { color: theme.textMuted }]}>
+                          {`🕐 ${hh}:${mm}`}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleCancelReminder(h)}
+                        style={styles.notifCancel}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Ionicons name="trash-outline" size={18} color="#EF4444" />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            );
+          })()}
+
+          <TouchableOpacity
+            style={styles.notifOsBtn}
+            onPress={() => Linking.openSettings()}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="settings-outline" size={16} color="#7C3AED" />
+            <Text style={styles.notifOsBtnText}>{t("notif_open_settings")}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
 </>
   );
 }
@@ -1078,5 +1320,90 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#888",
     fontSize: 14,
+  },
+  // ── Notifications Modal
+  notifOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "flex-end",
+  },
+  notifSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    paddingBottom: 36,
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 12,
+  },
+  notifHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
+  notifTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  notifClose: {
+    padding: 4,
+  },
+  notifPermBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FFFBEB",
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 12,
+    flexWrap: "wrap",
+  },
+  notifPermText: {
+    fontSize: 12,
+    color: "#92400E",
+    flex: 1,
+  },
+  notifPermLink: {
+    fontSize: 12,
+    color: "#7C3AED",
+    fontWeight: "700",
+  },
+  notifEmpty: {
+    alignItems: "center",
+    paddingVertical: 24,
+    gap: 6,
+  },
+  notifEmptyEmoji: { fontSize: 36 },
+  notifEmptyText: { fontSize: 14, fontWeight: "600", textAlign: "center" },
+  notifEmptyHint: { fontSize: 12, textAlign: "center", opacity: 0.7 },
+  notifRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    gap: 10,
+  },
+  notifRowEmoji: { fontSize: 24 },
+  notifRowName: { fontSize: 14, fontWeight: "600" },
+  notifRowTime: { fontSize: 12, marginTop: 2 },
+  notifCancel: { padding: 4 },
+  notifOsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    backgroundColor: "#F5F3FF",
+  },
+  notifOsBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#7C3AED",
   },
 });

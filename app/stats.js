@@ -3,6 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
+  ActivityIndicator,
   Dimensions,
   ScrollView,
   Share,
@@ -111,9 +112,11 @@ export default function Stats() {
   const [totalDone,      setTotalDone]      = useState(0);
   const [heatmapData,    setHeatmapData]    = useState(Array(90).fill(null));
   const [dowData,        setDowData]        = useState(Array(7).fill(0));
+  const [statsLoading,   setStatsLoading]   = useState(true);
 
   useFocusEffect(
     useCallback(() => {
+      setStatsLoading(true);
       (async () => {
         const log  = await loadCalendarLog();
         const year = new Date().getFullYear();
@@ -121,6 +124,7 @@ export default function Stats() {
         setTotalDone(await loadTotalCompletions());
         setHeatmapData(getHeatmapData(log));
         setDowData(getDayOfWeekData(log));
+        setStatsLoading(false);
       })();
     }, [])
   );
@@ -164,6 +168,16 @@ export default function Stats() {
   const heatW  = COLS * (CELL + GAP);
   const heatH  = 7  * (CELL + GAP);
 
+  if (statsLoading) {
+    return (
+      <View style={[styles.screen, { justifyContent: "center", alignItems: "center" }]}>
+        <ActivityIndicator size="large" color="#7C3AED" />
+      </View>
+    );
+  }
+
+  const hasAnyData = totalDone > 0 || habits.length > 0;
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {/* Header */}
@@ -172,10 +186,18 @@ export default function Stats() {
           <Text style={styles.backArrow}>‹</Text>
         </TouchableOpacity>
         <Text style={[styles.pageTitle, { fontFamily: bold }]}>{t("stats_title")}</Text>
-        <TouchableOpacity onPress={handleShare} style={styles.shareBtn}>
-          <Ionicons name="share-social-outline" size={22} color="#7C3AED" />
+        <TouchableOpacity onPress={handleShare} style={styles.shareBtn} disabled={!hasAnyData}>
+          <Ionicons name="share-social-outline" size={22} color={hasAnyData ? "#7C3AED" : "#D1D5DB"} />
         </TouchableOpacity>
       </View>
+
+      {!hasAnyData && (
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyStateEmoji}>📊</Text>
+          <Text style={[styles.emptyStateTitle, { fontFamily: bold }]}>{t("stats_no_data_yet")}</Text>
+          <Text style={styles.emptyStateHint}>{t("stats_empty_hint")}</Text>
+        </View>
+      )}
 
       {/* ── Monthly chart card ─────────────────────────── */}
       <View style={styles.card}>
@@ -406,6 +428,24 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: "700",
     color: "#1F1235",
+  },
+  emptyState: {
+    alignItems: "center",
+    paddingVertical: 48,
+    gap: 10,
+  },
+  emptyStateEmoji: { fontSize: 48 },
+  emptyStateTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#1F1235",
+    textAlign: "center",
+  },
+  emptyStateHint: {
+    fontSize: 13,
+    color: "#9CA3AF",
+    textAlign: "center",
+    paddingHorizontal: 16,
   },
   card: {
     backgroundColor: "#fff",

@@ -60,6 +60,15 @@ export default function Motivation() {
       colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
       style={styles.container}
     >
+      {/* Skip button */}
+      <TouchableOpacity
+        style={styles.skipBtn}
+        onPress={() => router.replace("/auth")}
+        activeOpacity={0.7}
+      >
+        <Text style={[styles.skipTxt, { fontFamily: qSemi }]}>{t("motivation_skip")}</Text>
+      </TouchableOpacity>
+
       <Text style={[styles.title, { fontFamily: qBold, fontSize: isRu ? 30 : 36 }]}>
         {t("motivation_title")}
       </Text>
@@ -123,6 +132,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 30,
   },
 
+  skipBtn: {
+    position: "absolute",
+    top: 52,
+    right: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.55)",
+  },
+  skipTxt: {
+    fontSize: 13,
+    color: "#9333EA",
+    fontWeight: "600",
+  },
   title: {
     fontSize: 36,
     marginBottom: 40,
