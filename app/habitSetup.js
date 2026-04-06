@@ -134,8 +134,11 @@ const cal = StyleSheet.create({
   clearTxt: { fontSize: 13, color: "#FF7A8A", fontWeight: "700" },
 });
 import { useHabits } from "../context/HabitContext";
+import { useFocusEffect } from "expo-router";
+import { useCallback } from "react";
 
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { habits as ALL_HABITS } from "../data/habits";
 import { useLanguage } from "../context/LanguageContext";
 import { scheduleHabitReminder } from "../utils/habitNotifications";
@@ -144,6 +147,23 @@ const formatThousands = (val) => {
   const digits = val.replace(/\D/g, "");
   if (!digits) return "";
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+};
+
+const PARAM_LABEL_KEYS = {
+  "Max cups per day":        "param_max_cups",
+  "Challenge duration":      "param_challenge_duration",
+  "Healthy meals per day":   "param_meals_per_day",
+  "Daily protein goal (g)":  "param_protein_goal",
+  "Max sugar per day (g)":   "param_max_sugar",
+  "Daily steps goal":        "param_steps_goal",
+  "Daily distance goal":     "param_distance_goal",
+  "Session duration (min)":  "param_session_duration",
+  "Minutes per day":         "param_minutes_per_day",
+  "Pages per day":           "param_pages_per_day",
+  "Hours per day":           "param_hours_per_day",
+  "Times per day":           "param_times_per_day",
+  "Times per week":          "param_times_per_week",
+  "Laps per session":        "param_laps_per_session",
 };
 
 export default function HabitSetup() {
@@ -170,10 +190,11 @@ export default function HabitSetup() {
   ];
 
   // toolNote & toolLink — dacă habitData le are, le afișăm
-  const toolNote = habitData?.toolNote || null;
+  const toolNote = habitData?.toolNoteKey ? t(habitData.toolNoteKey) : (habitData?.toolNote || null);
   const toolLink = habitData?.toolLink || null;
-  const toolLinkLabel = habitData?.toolLinkLabel || t("open_tool");
+  const toolLinkLabel = habitData?.toolLinkLabelKey ? t(habitData.toolLinkLabelKey) : (habitData?.toolLinkLabel || t("open_tool"));
   const [values, setValues] = useState({});
+  const [normHint, setNormHint] = useState(null); // { value, unit, param }
   const [durationParts, setDurationParts] = useState({}); // { [key]: { h: "", m: "" } }
 
   const setDurationPart = (key, part, val) => {
@@ -200,6 +221,31 @@ export default function HabitSetup() {
   const [selectedDays, setSelectedDays] = useState([]);
   const [gymNotes, setGymNotes] = useState({}); // { "Mon": "Legs: squats...", ... }
   const isGym = habit === "Go to the gym";
+
+  // Load auto-fill norm from calculator storage each time screen focuses
+  useFocusEffect(
+    useCallback(() => {
+      const loadNorm = async () => {
+        if (!habitData?.autoFillKey) return;
+        try {
+          const raw = await AsyncStorage.getItem(habitData.autoFillKey);
+          if (!raw) return;
+          const data = JSON.parse(raw);
+          let value;
+          if (typeof data === "number") {
+            // water: value in ml
+            value = Math.round(data);
+          } else if (habitData.autoFillExtract) {
+            value = habitData.autoFillExtract(data);
+          }
+          if (value && !isNaN(value)) {
+            setNormHint({ value: Math.round(value), unit: habitData.autoFillUnit || "", param: habitData.autoFillParam });
+          }
+        } catch (_) {}
+      };
+      loadNorm();
+    }, [habitData]),
+  );
 
   const toggleDay = (day) => {
     setSelectedDays((prev) =>
@@ -234,11 +280,29 @@ export default function HabitSetup() {
           ? { reminder: { hour: reminderHour, minute: reminderMinute } }
           : {};
 
+        // Auto-fill from calculator: persist norm into habit params
+        let autoParams = {};
+        if (habitData?.autoFillKey) {
+          try {
+            const raw = await AsyncStorage.getItem(habitData.autoFillKey);
+            if (raw) {
+              const data = JSON.parse(raw);
+              if (habitData.autoFillParam && habitData.autoFillExtract) {
+                const val = habitData.autoFillExtract(data);
+                if (val) autoParams[habitData.autoFillParam] = String(Math.round(val));
+              } else if (typeof data === "number" && habitData.name === "Drink water") {
+                // water: save as dailyGoal
+                autoParams["dailyGoal"] = String(Math.round(data));
+              }
+            }
+          } catch (_) {}
+        }
+
         await addHabit({
           name: habit,
           emoji: emoji || "⭐",
           tools: tools ? JSON.parse(tools) : [],
-          params: { ...values, ...scheduleData, ...reminderData },
+          params: { ...autoParams, ...values, ...scheduleData, ...reminderData },
           goalDays: days,
           daysLeft: days,
           streak: 0,
@@ -306,11 +370,11 @@ export default function HabitSetup() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.emoji}>{emoji || "⭐"}</Text>
-          <Text style={styles.title}>{habit}</Text>
+          <Text style={styles.title}>{habitData?.nameKey ? t(habitData.nameKey) : habit}</Text>
           <Text style={styles.subtitle}>{t("set_challenge")}</Text>
           {isFromQuiz && (
             <Text style={styles.quizProgress}>
-              {queue.length} {queue.length === 1 ? "habit" : "habits"} left to set up
+              {t("setup_habits_left", { n: queue.length })}
             </Text>
           )}
 
@@ -343,7 +407,9 @@ export default function HabitSetup() {
           <View style={styles.card}>
             {params.map((param) => (
               <View key={param.key} style={styles.fieldGroup}>
-                <Text style={styles.label}>{param.label}</Text>
+                <Text style={styles.label}>
+                  {PARAM_LABEL_KEYS[param.label] ? t(PARAM_LABEL_KEYS[param.label]) : param.label}
+                </Text>
                 {param.key === "targetDate" ? (
                   <CalendarPicker
                     value={values["targetDate"] || ""}
@@ -396,10 +462,25 @@ export default function HabitSetup() {
                     />
                     {param.unit ? (
                       <View style={styles.unitBadge}>
-                        <Text style={styles.unitText}>{param.unit}</Text>
+                        <Text style={styles.unitText}>
+                          {param.unit === "days" ? t("days_unit") : param.unit}
+                        </Text>
                       </View>
                     ) : null}
                   </View>
+                )}
+                {/* Norm hint from calculator */}
+                {normHint && normHint.param === param.key && (
+                  <TouchableOpacity
+                    style={styles.normHint}
+                    onPress={() => setValue(param.key, String(normHint.value))}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.normHintTxt}>
+                      {t("setup_norm_hint", { n: normHint.value, unit: normHint.unit })}
+                    </Text>
+                    <Text style={styles.normHintApply}>{t("setup_norm_apply")} →</Text>
+                  </TouchableOpacity>
                 )}
               </View>
             ))}
@@ -441,7 +522,7 @@ export default function HabitSetup() {
                   onPress={() => { setScheduleType("everyday"); setSelectedDays([]); }}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.freqBtnTxt, scheduleType === "everyday" && styles.freqBtnTxtActive]}>
+                  <Text style={[styles.freqBtnTxt, scheduleType === "everyday" && styles.freqBtnTxtActive]} numberOfLines={1} adjustsFontSizeToFit>
                     {t("setup_every_day")}
                   </Text>
                 </TouchableOpacity>
@@ -450,7 +531,7 @@ export default function HabitSetup() {
                   onPress={() => setScheduleType("specific")}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.freqBtnTxt, scheduleType === "specific" && styles.freqBtnTxtActive]}>
+                  <Text style={[styles.freqBtnTxt, scheduleType === "specific" && styles.freqBtnTxtActive]} numberOfLines={1} adjustsFontSizeToFit>
                     {t("setup_specific_days")}
                   </Text>
                 </TouchableOpacity>
@@ -511,7 +592,7 @@ export default function HabitSetup() {
               >
                 <View style={styles.reminderToggleLeft}>
                   <Text style={styles.reminderIcon}>🔔</Text>
-                  <Text style={styles.reminderTitle}>Daily Reminder</Text>
+                  <Text style={styles.reminderTitle}>{t("daily_reminder")}</Text>
                 </View>
                 <View style={[styles.toggleTrack, reminderEnabled && styles.toggleTrackOn]}>
                   <View style={[styles.toggleThumb, reminderEnabled && styles.toggleThumbOn]} />
@@ -520,7 +601,7 @@ export default function HabitSetup() {
 
               {reminderEnabled && (
                 <View style={styles.timePicker}>
-                  <Text style={styles.timePickerLabel}>Remind me at</Text>
+                  <Text style={styles.timePickerLabel}>{t("remind_me_at")}</Text>
                   <View style={styles.timePickerRow}>
                     {/* Hour */}
                     <View style={styles.timeUnit}>
@@ -678,6 +759,28 @@ const styles = StyleSheet.create({
   },
   fieldGroup: {
     marginBottom: 20,
+  },
+  normHint: {
+    marginTop: 8,
+    backgroundColor: "#F5F3FF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  normHintTxt: {
+    fontSize: 13,
+    color: "#5B21B6",
+    fontWeight: "600",
+  },
+  normHintApply: {
+    fontSize: 12,
+    color: "#7C3AED",
+    fontWeight: "700",
   },
   label: {
     fontSize: 14,

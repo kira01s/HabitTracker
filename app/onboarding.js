@@ -72,7 +72,7 @@ export default function Onboarding() {
 
   const finish = async () => {
     await AsyncStorage.setItem("hasSeenOnboarding", "true");
-    router.replace("/auth");
+    router.replace("/motivation");
   };
 
   const goToNext = () => {
@@ -101,12 +101,15 @@ export default function Onboarding() {
 
   return (
     <LinearGradient colors={slide.colors} style={styles.container}>
-      {/* Skip */}
-      {!isLast && (
-        <TouchableOpacity style={styles.skipBtn} onPress={skip} activeOpacity={0.7}>
-          <Text style={[styles.skipTxt, { color: slide.accent }]}>{t("onboarding_skip")}</Text>
-        </TouchableOpacity>
-      )}
+      {/* Skip — always rendered to keep layout stable */}
+      <TouchableOpacity
+        style={[styles.skipBtn, isLast && { opacity: 0 }]}
+        onPress={skip}
+        activeOpacity={0.7}
+        disabled={isLast}
+      >
+        <Text style={[styles.skipTxt, { color: slide.accent }]}>{t("onboarding_skip")}</Text>
+      </TouchableOpacity>
 
       {/* Slides */}
       <ScrollView
@@ -116,7 +119,8 @@ export default function Onboarding() {
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={onScroll}
         scrollEventThrottle={16}
-        style={{ flex: 1 }}
+        style={{ flex: 1, width }}
+        contentContainerStyle={{ alignItems: "flex-start" }}
       >
         {SLIDES.map((s) => (
           <View key={s.id} style={styles.slide}>
@@ -187,21 +191,23 @@ const styles = StyleSheet.create({
   slide: {
     width,
     alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 32,
-    paddingTop: 16,
+    paddingTop: 60,
+    paddingBottom: 20,
   },
   imageWrap: {
-    width: 220,
-    height: 220,
-    borderRadius: 110,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 36,
     position: "relative",
   },
   image: {
-    width: 180,
-    height: 180,
+    width: 200,
+    height: 200,
   },
   emojiCircle: {
     position: "absolute",

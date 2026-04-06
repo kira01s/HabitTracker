@@ -1,3 +1,5 @@
+// Must be imported before any React rendering so the headless task is registered
+import "../widgets/widgetTaskHandler";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import {
   DarkTheme,
@@ -28,9 +30,9 @@ export default function RootLayout() {
               <Stack.Screen name="index" />
               <Stack.Screen name="language" />
               <Stack.Screen name="auth" />
+              <Stack.Screen name="onboarding" />
               <Stack.Screen name="motivation" />
               <Stack.Screen name="quiz" />
-
               {/* Tabs */}
               <Stack.Screen name="(tabs)" />
 
@@ -39,6 +41,8 @@ export default function RootLayout() {
               <Stack.Screen name="habitSetup" />
               <Stack.Screen name="habitDetails" />
               <Stack.Screen name="journal" />
+              <Stack.Screen name="stats" />
+              <Stack.Screen name="weeklyChallenge" />
 
               {/* Tools */}
               <Stack.Screen name="tools/waterCalculator" />

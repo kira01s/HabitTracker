@@ -83,7 +83,11 @@ export default function Habits() {
 
   return (
     <LinearGradient
-      colors={isDark ? [theme.bg, theme.bg2, theme.bg3] : ["#E9D5FF", "#FBCFE8", "#FEF3C7"]}
+      colors={
+        isDark
+          ? [theme.bg, theme.bg2, theme.bg3]
+          : ["#E9D5FF", "#FBCFE8", "#FEF3C7"]
+      }
       style={styles.container}
     >
       {/* HEADER */}
@@ -95,7 +99,14 @@ export default function Habits() {
         <View style={styles.headerRow}>
           <View style={{ flex: 1, marginRight: 12 }}>
             <Text style={styles.subtitle}>{t("lets_grow")}</Text>
-            <Text style={[styles.title, { color: theme.text }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{t("build_habits")}</Text>
+            <Text
+              style={[styles.title, { color: theme.text }]}
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
+              {t("build_habits")}
+            </Text>
           </View>
           <TouchableOpacity
             style={styles.addBtn}
@@ -120,7 +131,9 @@ export default function Habits() {
           />
           {search.length > 0 && (
             <TouchableOpacity onPress={() => setSearch("")}>
-              <Text style={[styles.clearBtn, { color: theme.textMuted }]}>✕</Text>
+              <Text style={[styles.clearBtn, { color: theme.textMuted }]}>
+                ✕
+              </Text>
             </TouchableOpacity>
           )}
         </View>
@@ -138,11 +151,22 @@ export default function Habits() {
             key={cat}
             style={[
               styles.catChip,
-              category === cat ? styles.catChipActive : [styles.catChipInactive, { backgroundColor: theme.card, borderColor: theme.border }],
+              category === cat
+                ? styles.catChipActive
+                : [
+                    styles.catChipInactive,
+                    { backgroundColor: theme.card, borderColor: theme.border },
+                  ],
             ]}
             onPress={() => setCategory(cat)}
           >
-            <Text style={[styles.catText, { color: theme.textSub }, category === cat && styles.catTextActive]}>
+            <Text
+              style={[
+                styles.catText,
+                { color: theme.textSub },
+                category === cat && styles.catTextActive,
+              ]}
+            >
               {t(CATEGORY_KEYS[cat])}
             </Text>
           </TouchableOpacity>
@@ -166,8 +190,12 @@ export default function Habits() {
         {filtered.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyEmoji}>🔍</Text>
-            <Text style={[styles.emptyText, { color: theme.text }]}>{t("no_habits_found")}</Text>
-            <Text style={[styles.emptySubText, { color: theme.textMuted }]}>{t("try_search")}</Text>
+            <Text style={[styles.emptyText, { color: theme.text }]}>
+              {t("no_habits_found")}
+            </Text>
+            <Text style={[styles.emptySubText, { color: theme.textMuted }]}>
+              {t("try_search")}
+            </Text>
             <TouchableOpacity
               style={styles.createBtn}
               onPress={() => router.push("/createHabit")}
@@ -188,33 +216,58 @@ export default function Habits() {
                 style={[
                   styles.card,
                   { backgroundColor: theme.card },
-                  added && { backgroundColor: isDark ? "#1A1535" : "#FAFAFA", opacity: 0.7 },
+                  added && {
+                    backgroundColor: isDark ? "#1A1535" : "#FAFAFA",
+                    opacity: 0.7,
+                  },
                 ]}
                 activeOpacity={added ? 1 : 0.8}
                 onPress={() => goToSetup(habit)}
               >
                 {/* Emoji */}
-                <View style={[
-                  styles.cardEmojiBox,
-                  { backgroundColor: isDark ? "#23243A" : "#F7F0FF" },
-                  added && { backgroundColor: isDark ? "#1A2A1E" : "#F0FDF4" },
-                ]}>
+                <View
+                  style={[
+                    styles.cardEmojiBox,
+                    { backgroundColor: isDark ? "#23243A" : "#F7F0FF" },
+                    added && {
+                      backgroundColor: isDark ? "#1A2A1E" : "#F0FDF4",
+                    },
+                  ]}
+                >
                   <Text style={styles.cardEmoji}>{habit.emoji}</Text>
                 </View>
 
                 {/* Info */}
                 <View style={styles.cardInfo}>
-                  <Text style={[styles.cardName, { color: theme.text }, added && { color: theme.textMuted }]}>
+                  <Text
+                    style={[
+                      styles.cardName,
+                      { color: theme.text },
+                      added && { color: theme.textMuted },
+                    ]}
+                  >
                     {habit.nameKey ? t(habit.nameKey) : habit.name}
                   </Text>
-                  <Text style={[styles.cardCategory, { color: theme.textMuted }]}>{t(CATEGORY_KEYS[habit.category] || habit.category)}</Text>
+                  <Text
+                    style={[styles.cardCategory, { color: theme.textMuted }]}
+                  >
+                    {t(CATEGORY_KEYS[habit.category] || habit.category)}
+                  </Text>
 
                   {/* Tool badges */}
                   {linkedTools.length > 0 && (
                     <View style={styles.toolBadgeRow}>
                       {linkedTools.map((tool) => (
-                        <View key={tool} style={[styles.toolBadge, { backgroundColor: isDark ? "#2D1F4A" : "#EDE9FE" }]}>
-                          <Text style={styles.toolBadgeText}>🔗 {t(TOOL_LABEL_KEYS[tool])}</Text>
+                        <View
+                          key={tool}
+                          style={[
+                            styles.toolBadge,
+                            { backgroundColor: isDark ? "#2D1F4A" : "#EDE9FE" },
+                          ]}
+                        >
+                          <Text style={styles.toolBadgeText}>
+                            🔗 {t(TOOL_LABEL_KEYS[tool])}
+                          </Text>
                         </View>
                       ))}
                     </View>
@@ -224,11 +277,22 @@ export default function Habits() {
                 {/* Right side */}
                 {added ? (
                   <View style={styles.addedBadge}>
-                    <Text style={styles.addedBadgeText}>{t("added_badge")}</Text>
+                    <Text style={styles.addedBadgeText}>
+                      {t("added_badge")}
+                    </Text>
                   </View>
                 ) : (
-                  <View style={[styles.cardArrowBox, { backgroundColor: theme.inputBg }]}>
-                    <Text style={[styles.cardArrow, { color: theme.textMuted }]}>›</Text>
+                  <View
+                    style={[
+                      styles.cardArrowBox,
+                      { backgroundColor: theme.inputBg },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.cardArrow, { color: theme.textMuted }]}
+                    >
+                      ›
+                    </Text>
                   </View>
                 )}
               </TouchableOpacity>

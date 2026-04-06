@@ -1,8 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { pushToCloud } from "../services/firestoreSync";
+import { updateHabitWidget } from "../widgets/widgetUpdater";
 
 const getToday = () => new Date().toISOString().split("T")[0];
 
-export const saveMood = async (emoji, value) => {
+export const saveMood = async (emoji, value, uid) => {
   const raw = await AsyncStorage.getItem("dailyMoods");
   const all = raw ? JSON.parse(raw) : [];
 
@@ -13,7 +15,10 @@ export const saveMood = async (emoji, value) => {
     timestamp: Date.now(),
   });
 
-  await AsyncStorage.setItem("dailyMoods", JSON.stringify(all));
+  const serialized = JSON.stringify(all);
+  await AsyncStorage.setItem("dailyMoods", serialized);
+  pushToCloud(uid, "dailyMoods", serialized).catch(() => {});
+  updateHabitWidget().catch(() => {});
 };
 
 export const getTodayMoods = async () => {
@@ -23,7 +28,7 @@ export const getTodayMoods = async () => {
 };
 
 // Removes the most recent today-entry matching the given emoji
-export const removeMood = async (emoji) => {
+export const removeMood = async (emoji, uid) => {
   const raw = await AsyncStorage.getItem("dailyMoods");
   const all = raw ? JSON.parse(raw) : [];
   const today = getToday();
@@ -39,7 +44,9 @@ export const removeMood = async (emoji) => {
     return acc;
   }, []);
 
-  await AsyncStorage.setItem("dailyMoods", JSON.stringify(updated));
+  const serialized = JSON.stringify(updated);
+  await AsyncStorage.setItem("dailyMoods", serialized);
+  if (removed) pushToCloud(uid, "dailyMoods", serialized).catch(() => {});
   return removed;
 };
 

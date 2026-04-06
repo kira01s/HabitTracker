@@ -94,12 +94,6 @@ export default function Calendar() {
   const year = displayDate.getFullYear();
   const month = displayDate.getMonth();
 
-  const firstActiveDate = (() => {
-    const keys = Object.keys(calendarLog);
-    if (!keys.length) return new Date();
-    return keys.map((k) => new Date(k)).sort((a, b) => a - b)[0];
-  })();
-
   const rawFirst = new Date(year, month, 1).getDay();
   const offset = rawFirst === 0 ? 6 : rawFirst - 1;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -112,12 +106,11 @@ export default function Calendar() {
   const getDayStatus = (day) => {
     const d = new Date(year, month, day);
     const key = d.toDateString();
-    const isToday = key === todayStr;
-    const isFuture = d > new Date();
-    if (isFuture && !isToday) return "future";
-    if (d < firstActiveDate && !isToday) return "future";
+    const isFuture = d > new Date() && key !== todayStr;
+    if (isFuture) return "future";
     const entry = calendarLog[key];
-    if (!entry || entry.total === 0) return "empty";
+    // No entry at all = no data recorded = show neutral, not skipped
+    if (!entry || entry.total === 0) return "future";
     if (entry.done >= entry.total) return "done";
     if (entry.done > 0) return "partial";
     return "empty";

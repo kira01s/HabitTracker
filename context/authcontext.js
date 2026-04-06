@@ -1,20 +1,33 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { onAuthStateChanged } from "firebase/auth";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  auth,
+  firebaseDeleteAccount,
+  firebaseLogin,
+  firebaseLogout,
+  firebaseReauthAndDelete,
+  firebaseRegister,
+} from "../services/firebase";
+import { pullFromCloud } from "../services/firestoreSync";
 
-const AUTH_KEY = "loggedInUser";
 const AuthContext = createContext(undefined);
 
 // Wipes ALL AsyncStorage then restores language preference.
-// currentUserId is preserved only when keepUserId=true (logout case),
-// so the next login can detect a user change.
 async function clearUserData(keepUserId = false) {
   try {
-    const lang   = await AsyncStorage.getItem("appLanguage");
-    const userId = keepUserId ? await AsyncStorage.getItem("currentUserId") : null;
-    await AsyncStorage.clear();
+    const lang    = await AsyncStorage.getItem("appLanguage");
+    const userId  = keepUserId ? await AsyncStorage.getItem("currentUserId") : null;
+    const seenOB  = keepUserId ? await AsyncStorage.getItem("hasSeenOnboarding") : null;
+    // Use getAllKeys + multiRemove instead of clear() to avoid iOS directory-removal errors
+    const allKeys = await AsyncStorage.getAllKeys();
+    if (allKeys.length > 0) {
+      await AsyncStorage.multiRemove(allKeys);
+    }
     const restores = [];
-    if (lang)   restores.push(["appLanguage",   lang]);
-    if (userId) restores.push(["currentUserId", userId]);
+    if (lang)   restores.push(["appLanguage",        lang]);
+    if (userId) restores.push(["currentUserId",      userId]);
+    if (seenOB) restores.push(["hasSeenOnboarding",  seenOB]);
     if (restores.length > 0) await AsyncStorage.multiSet(restores);
   } catch (e) {
     console.log("clearUserData failed:", e);
@@ -24,40 +37,99 @@ async function clearUserData(keepUserId = false) {
 export function AuthProvider({ children }) {
   const [user, setUser]     = useState(null);
   const [loaded, setLoaded] = useState(false);
-  const resetCallbackRef    = useRef(null);   // resets in-memory state only
+  const resetCallbackRef    = useRef(null);
 
-  // Load persisted user on startup
+  // Firebase Auth state listener — persists session automatically
   useEffect(() => {
-    AsyncStorage.getItem(AUTH_KEY)
-      .then((val) => { if (val) setUser(JSON.parse(val)); })
-      .finally(() => setLoaded(true));
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        const prevId = await AsyncStorage.getItem("currentUserId").catch(() => null);
+        const isNewSession = !prevId || prevId !== firebaseUser.uid;
+
+        if (isNewSession) {
+          // Different user switching in → wipe local data first
+          if (prevId && prevId !== firebaseUser.uid) {
+            await clearUserData(false);
+          }
+          // Restore this user's data from Firestore before rendering the app
+          await pullFromCloud(firebaseUser.uid);
+        }
+
+        await AsyncStorage.setItem("currentUserId", firebaseUser.uid);
+        setUser(firebaseUser);
+
+        if (isNewSession) {
+          try { resetCallbackRef.current?.(); } catch (_) {}
+        }
+      } else {
+        setUser(null);
+      }
+      setLoaded(true);
+    });
+    return unsubscribe;
   }, []);
 
-  const login = async (userData) => {
-    const newId  = userData.identifier || userData.id || "guest";
+  // Email/password register
+  const register = async (email, password) => {
+    const firebaseUser = await firebaseRegister(email, password);
     const prevId = await AsyncStorage.getItem("currentUserId").catch(() => null);
-
-    if (prevId !== newId) {
-      // Different user — nuke all stored data
+    if (prevId && prevId !== firebaseUser.uid) {
       await clearUserData(false);
-      try { resetCallbackRef.current?.(); } catch (_) {}   // reset in-memory habits
+      try { resetCallbackRef.current?.(); } catch (_) {}
+    }
+    await AsyncStorage.setItem("currentUserId", firebaseUser.uid);
+    setUser(firebaseUser);
+    return firebaseUser;
+  };
+
+  // Email/password login
+  const login = async (email, password) => {
+    // Guest login (legacy — no Firebase)
+    if (email === "guest") {
+      const guestUser = { uid: "guest", guest: true, identifier: "guest" };
+      const prevId = await AsyncStorage.getItem("currentUserId").catch(() => null);
+      if (prevId && prevId !== "guest") {
+        await clearUserData(false);
+        try { resetCallbackRef.current?.(); } catch (_) {}
+      }
+      await AsyncStorage.setItem("currentUserId", "guest");
+      setUser(guestUser);
+      return guestUser;
     }
 
-    await AsyncStorage.setItem("currentUserId", newId);
-    setUser(userData);
-    AsyncStorage.setItem(AUTH_KEY, JSON.stringify(userData));
+    const firebaseUser = await firebaseLogin(email, password);
+    return firebaseUser;
+    // onAuthStateChanged above will update the user state
   };
 
   const logout = async () => {
-    // Clear all user data; keep appLanguage + currentUserId so next
-    // login can detect a user change even if the app was killed between sessions.
+    if (user?.guest) {
+      await clearUserData(true);
+      try { resetCallbackRef.current?.(); } catch (_) {}
+      setUser(null);
+      return;
+    }
     await clearUserData(true);
     try { resetCallbackRef.current?.(); } catch (_) {}
-    setUser(null);
+    await firebaseLogout();
+    // onAuthStateChanged sets user to null
   };
 
   const deleteAccount = async () => {
-    // Wipes everything — language is kept so the app doesn't feel broken.
+    await clearUserData(false);
+    try { resetCallbackRef.current?.(); } catch (_) {}
+    if (!user?.guest) {
+      try { await firebaseDeleteAccount(); } catch (_) {}
+      try { await firebaseLogout(); } catch (_) {}
+    }
+    setUser(null);
+  };
+
+  /** Re-authenticates with password then wipes everything */
+  const deleteAccountWithReauth = async (password) => {
+    if (!user?.guest) {
+      await firebaseReauthAndDelete(password); // throws on wrong password
+    }
     await clearUserData(false);
     try { resetCallbackRef.current?.(); } catch (_) {}
     setUser(null);
@@ -70,7 +142,7 @@ export function AuthProvider({ children }) {
   if (!loaded) return null;
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, deleteAccount, registerResetCallback }}>
+    <AuthContext.Provider value={{ user, login, register, logout, deleteAccount, deleteAccountWithReauth, registerResetCallback }}>
       {children}
     </AuthContext.Provider>
   );

@@ -45,7 +45,7 @@ export default function LanguagePicker() {
     if (from === "profile") {
       router.back();
     } else {
-      router.replace("/motivation");
+      router.replace("/onboarding");
     }
   };
 

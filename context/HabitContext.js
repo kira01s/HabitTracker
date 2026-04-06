@@ -1,6 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useAuth } from "./authcontext";
+import { pushToCloud, syncHabitLogs } from "../services/firestoreSync";
+import { updateHabitWidget } from "../widgets/widgetUpdater";
 
 const STORAGE_KEY = "selectedHabits";
 
@@ -23,8 +25,21 @@ export const useHabits = () => {
 
 export const HabitProvider = ({ children }) => {
   const [habits, setHabits] = useState([]);
-  const [loading, setLoading] = useState(true); // ← NOU
-  const { registerResetCallback } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const { user, registerResetCallback } = useAuth();
+  const uid = user?.uid;
+
+  const loadHabits = useCallback(async () => {
+    setLoading(true);
+    try {
+      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      setHabits(stored ? (JSON.parse(stored) || []) : []);
+    } catch (e) {
+      console.log("Failed loading habits:", e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const saveHabits = async (nextHabits) => {
     setHabits(nextHabits);
@@ -33,32 +48,17 @@ export const HabitProvider = ({ children }) => {
     } catch (e) {
       console.log("Failed saving habits:", e);
     }
+    // Fire-and-forget cloud sync + widget update
+    pushToCloud(uid, "selectedHabits", JSON.stringify(nextHabits)).catch(() => {});
+    updateHabitWidget().catch(() => {});
   };
 
   useEffect(() => {
-    const loadHabits = async () => {
-      try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          setHabits(Array.isArray(parsed) ? parsed : []);
-        }
-      } catch (e) {
-        console.log("Failed loading habits:", e);
-      } finally {
-        setLoading(false); // ← NOU: indiferent de rezultat, loading e gata
-      }
-    };
-
     loadHabits();
-
-    // Reset only in-memory state — AsyncStorage is cleared by authcontext
-    registerResetCallback(() => { setHabits([]); });
-
-    return () => {
-      registerResetCallback(null);
-    };
-  }, [registerResetCallback]);
+    // On user switch: authcontext already pulled cloud data → just re-read AsyncStorage
+    registerResetCallback(loadHabits);
+    return () => { registerResetCallback(null); };
+  }, [loadHabits, registerResetCallback]);
 
   const addHabit = async (habit) => {
     const nextHabits = [...habits, habit];
@@ -73,7 +73,9 @@ export const HabitProvider = ({ children }) => {
       const stored = await AsyncStorage.getItem("calendarLog");
       const log = stored ? JSON.parse(stored) : {};
       log[date] = { done, total };
-      await AsyncStorage.setItem("calendarLog", JSON.stringify(log));
+      const serialized = JSON.stringify(log);
+      await AsyncStorage.setItem("calendarLog", serialized);
+      pushToCloud(uid, "calendarLog", serialized).catch(() => {});
     } catch (_) {}
   };
 
@@ -83,7 +85,8 @@ export const HabitProvider = ({ children }) => {
       const raw = await AsyncStorage.getItem(logKey);
       const log = raw ? JSON.parse(raw) : [];
       if (!log.includes(date)) {
-        await AsyncStorage.setItem(logKey, JSON.stringify([...log, date].slice(-60)));
+        await AsyncStorage.setItem(logKey, JSON.stringify([...log, date].slice(-365)));
+        syncHabitLogs(uid).catch(() => {});
       }
     } catch (_) {}
   };
@@ -234,6 +237,17 @@ export const HabitProvider = ({ children }) => {
     if (completedKey) await logHabitCompletion(completedKey, today);
   };
 
+  const removeHabitCount = async (id) => {
+    const today = new Date().toDateString();
+    const nextHabits = habits.map((h, index) => {
+      if (!matchHabit(h, index, id)) return h;
+      const currentCount = h.countDate === today ? h.countToday || 0 : 0;
+      if (currentCount === 0) return h;
+      return { ...h, countToday: currentCount - 1, countDate: today };
+    });
+    await saveHabits(nextHabits);
+  };
+
   const uncompleteHabit = async (id) => {
     const today = new Date().toDateString();
     const nextHabits = habits.map((h, index) => {
@@ -265,6 +279,7 @@ export const HabitProvider = ({ children }) => {
         removeCigarette,
         addWaterCup,
         addHabitCount,
+        removeHabitCount,
         removeHabit,
       }}
     >

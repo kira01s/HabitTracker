@@ -32,13 +32,13 @@ export default function Index() {
 
     const timer = setTimeout(async () => {
       try {
-        const savedUser = await AsyncStorage.getItem("loggedInUser");
+        // Firebase persists the session in AsyncStorage under "currentUserId"
+        const currentUserId = await AsyncStorage.getItem("currentUserId");
 
-        if (savedUser) {
-          // User deja logat → direct home
+        if (currentUserId) {
+          // Already logged in → skip motivation/auth entirely
           router.replace("/(tabs)/home");
         } else {
-          // Nu e logat → întotdeauna language → motivation → auth
           router.replace("/language");
         }
       } catch (e) {

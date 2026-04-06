@@ -16,18 +16,25 @@ import {
   Quicksand_700Bold,
   useFonts,
 } from "@expo-google-fonts/quicksand";
+import {
+  Nunito_600SemiBold,
+  Nunito_700Bold,
+} from "@expo-google-fonts/nunito";
 
 import { useLanguage } from "../context/LanguageContext";
 
 export default function Motivation() {
   const { t, language } = useLanguage();
-  const qBold = language === "ru" ? undefined : "Quicksand_700Bold";
-  const qSemi = language === "ru" ? undefined : "Quicksand_600SemiBold";
+  const isRu = language === "ru";
+  const qBold = isRu ? "Nunito_700Bold" : "Quicksand_700Bold";
+  const qSemi = isRu ? "Nunito_600SemiBold" : "Quicksand_600SemiBold";
   const scale = useSharedValue(1);
 
   const [fontsLoaded] = useFonts({
     Quicksand_600SemiBold,
     Quicksand_700Bold,
+    Nunito_600SemiBold,
+    Nunito_700Bold,
   });
 
   useEffect(() => {
@@ -46,17 +53,21 @@ export default function Motivation() {
 
   if (!fontsLoaded) return null;
 
+  const textStyle = [styles.text, { fontFamily: qSemi, fontSize: isRu ? 17 : 20 }];
+
   return (
     <LinearGradient
       colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
       style={styles.container}
     >
-      <Text style={[styles.title, { fontFamily: qBold }]}>{t("motivation_title")}</Text>
+      <Text style={[styles.title, { fontFamily: qBold, fontSize: isRu ? 30 : 36 }]}>
+        {t("motivation_title")}
+      </Text>
 
       {/* Bubble 1 */}
       <Animated.View entering={FadeInUp.delay(300).duration(600)}>
         <View style={styles.bubblePurple}>
-          <Text style={[styles.text, { fontFamily: qSemi }]}>{t("motivation_bubble1")}</Text>
+          <Text style={textStyle}>{t("motivation_bubble1")}</Text>
           <View style={styles.tailPurple} />
         </View>
       </Animated.View>
@@ -64,7 +75,7 @@ export default function Motivation() {
       {/* Bubble 2 */}
       <Animated.View entering={FadeInUp.delay(900).duration(600)}>
         <View style={styles.bubbleOrange}>
-          <Text style={[styles.text, { fontFamily: qSemi }]}>{t("motivation_bubble2")}</Text>
+          <Text style={textStyle}>{t("motivation_bubble2")}</Text>
           <View style={styles.tailOrange} />
         </View>
       </Animated.View>
@@ -72,7 +83,7 @@ export default function Motivation() {
       {/* Bubble 3 */}
       <Animated.View entering={FadeInUp.delay(1500).duration(600)}>
         <View style={styles.bubbleBlue}>
-          <Text style={[styles.text, { fontFamily: qSemi }]}>{t("motivation_bubble3")}</Text>
+          <Text style={textStyle}>{t("motivation_bubble3")}</Text>
           <View style={styles.tailBlue} />
         </View>
       </Animated.View>
@@ -89,14 +100,7 @@ export default function Motivation() {
         <Animated.View style={animatedButton}>
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={async () => {
-              const seen = await AsyncStorage.getItem("hasSeenOnboarding");
-              if (seen) {
-                router.replace("/auth");
-              } else {
-                router.replace("/onboarding");
-              }
-            }}
+            onPress={() => router.replace("/auth")}
           >
             <LinearGradient
               colors={["#ff9aa2", "#ff6f91"]}

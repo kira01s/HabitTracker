@@ -17,6 +17,10 @@ import {
   Quicksand_700Bold,
   useFonts,
 } from "@expo-google-fonts/quicksand";
+import {
+  Nunito_600SemiBold,
+  Nunito_700Bold,
+} from "@expo-google-fonts/nunito";
 
 import { Ionicons } from "@expo/vector-icons";
 import { habits as ALL_HABITS } from "../data/habits";
@@ -24,26 +28,27 @@ import { useHabits } from "../context/HabitContext";
 import { useLanguage } from "../context/LanguageContext";
 
 const HEALTH_HABITS_DEF = [
-  { nameKey: "quiz_habit_water",       habitName: "Drink water",         icon: "water-outline",      color: "#E8F7FF" },
-  { nameKey: "quiz_habit_walk",        habitName: "Walk",                icon: "walk-outline",       color: "#F3E8FF" },
-  { nameKey: "quiz_habit_workout",     habitName: "Home workout",        icon: "barbell-outline",    color: "#FFF4E3" },
-  { nameKey: "quiz_habit_stretch",     habitName: "Stretch",             icon: "body-outline",       color: "#EFE8FF" },
-  { nameKey: "quiz_habit_eat_healthy", habitName: "Eat healthy",         icon: "nutrition-outline",  color: "#FFEAEA" },
-  { nameKey: "quiz_habit_quit_smoking",habitName: "Quit smoking",        icon: "ban-outline",        color: "#FFEAEA" },
-  { nameKey: "quiz_habit_caffeine",    habitName: "Reduce caffeine",     icon: "cafe-outline",       color: "#FFF4E3" },
-  { nameKey: "quiz_habit_eat_regular", habitName: "Eat healthy",         icon: "restaurant-outline", color: "#FFEAEA" },
-  { nameKey: "quiz_habit_meditate",    habitName: "Meditate",            icon: "leaf-outline",       color: "#EFE8FF" },
-  { nameKey: "quiz_habit_read",        habitName: "Read books",          icon: "book-outline",       color: "#FFF9E3" },
-  { nameKey: "quiz_habit_sleep",       habitName: "Sleep better",        icon: "moon-outline",       color: "#E8F0FF" },
-  { nameKey: "quiz_habit_journal",     habitName: "Journal",             icon: "pencil-outline",     color: "#F3FFE8" },
+  { nameKey: "quiz_habit_water",       habitName: "Drink water",         icon: "water-outline",      color: "#E8F7FF", type: "good" },
+  { nameKey: "quiz_habit_walk",        habitName: "Walk",                icon: "walk-outline",       color: "#F3E8FF", type: "good" },
+  { nameKey: "quiz_habit_workout",     habitName: "Home workout",        icon: "barbell-outline",    color: "#FFF4E3", type: "good" },
+  { nameKey: "quiz_habit_stretch",     habitName: "Stretch",             icon: "body-outline",       color: "#EFE8FF", type: "good" },
+  { nameKey: "quiz_habit_eat_healthy", habitName: "Eat healthy",         icon: "nutrition-outline",  color: "#FFEAEA", type: "good" },
+  { nameKey: "quiz_habit_quit_smoking",habitName: "Quit smoking",        icon: "ban-outline",        color: "#FFEAEA", type: "bad"  },
+  { nameKey: "quiz_habit_caffeine",    habitName: "Reduce caffeine",     icon: "cafe-outline",       color: "#FFF4E3", type: "bad"  },
+  { nameKey: "quiz_habit_eat_regular", habitName: "Eat healthy",         icon: "restaurant-outline", color: "#FFEAEA", type: "good" },
+  { nameKey: "quiz_habit_meditate",    habitName: "Meditate",            icon: "leaf-outline",       color: "#EFE8FF", type: "good" },
+  { nameKey: "quiz_habit_read",        habitName: "Read books",          icon: "book-outline",       color: "#FFF9E3", type: "good" },
+  { nameKey: "quiz_habit_sleep",       habitName: "Sleep better",        icon: "moon-outline",       color: "#E8F0FF", type: "good" },
+  { nameKey: "quiz_habit_journal",     habitName: "Journal",             icon: "pencil-outline",     color: "#F3FFE8", type: "good" },
 ];
 
 export default function Quiz() {
-  const [fontsLoaded] = useFonts({ Quicksand_600SemiBold, Quicksand_700Bold });
+  const [fontsLoaded] = useFonts({ Quicksand_600SemiBold, Quicksand_700Bold, Nunito_600SemiBold, Nunito_700Bold });
   useHabits();
   const { t, language } = useLanguage();
-  const qBold = language === "ru" ? undefined : "Quicksand_700Bold";
-  const qSemi = language === "ru" ? undefined : "Quicksand_600SemiBold";
+  const isRu = language === "ru";
+  const qBold = isRu ? "Nunito_700Bold" : "Quicksand_700Bold";
+  const qSemi = isRu ? "Nunito_600SemiBold" : "Quicksand_600SemiBold";
 
   const questions = [
     {
@@ -68,16 +73,23 @@ export default function Quiz() {
     },
   ];
 
-  const healthHabits = HEALTH_HABITS_DEF.map((h) => ({
-    ...h,
-    name: t(h.nameKey),
-  }));
-
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState({});
   const [selectedOption, setSelectedOption] = useState(null);
   const [selectedOptions, setSelectedOptions] = useState([]); // multi-select
   const [selectedHabits, setSelectedHabits] = useState([]);
+
+  const habitTypeAnswer = answers.habitType;
+  const breakBadOnly  = habitTypeAnswer === t("quiz_q4_opt2"); // "Break bad habits"
+  const buildGoodOnly = habitTypeAnswer === t("quiz_q4_opt1"); // "Build good habits"
+
+  const healthHabits = HEALTH_HABITS_DEF
+    .filter((h) => {
+      if (breakBadOnly)  return h.type === "bad";
+      if (buildGoodOnly) return h.type === "good";
+      return true; // "Both" or not answered yet
+    })
+    .map((h) => ({ ...h, name: t(h.nameKey) }));
 
   // step 1 = q2 ("What would you like to focus on?") este multi-select
   const MULTI_SELECT_STEP = 1;

@@ -65,6 +65,7 @@ export default function Profile() {
   const [earnedIds, setEarnedIds]   = useState([]);
   const [newBadge, setNewBadge]     = useState(null);
 
+
   useEffect(() => {
     loadProfile();
     loadStats();
@@ -114,7 +115,8 @@ export default function Profile() {
   };
 
   const saveProfile = async () => {
-    await AsyncStorage.setItem("userHealthData", JSON.stringify({ weight, weightUnit, height, heightUnit, birthdate, gender }));
+    const serialized = JSON.stringify({ weight, weightUnit, height, heightUnit, birthdate, gender });
+    await AsyncStorage.setItem("userHealthData", serialized);
     setEditingHealth(false);
   };
 
@@ -123,11 +125,9 @@ export default function Profile() {
   const { level, progress, xpToNext } = getLevelInfo(xp);
 
   // ── Avatar initials ────────────────────────────────────────
-  const userName  = user?.identifier || user?.name || "User";
-  const isGuest   = user?.guest;
-  const initials  = isGuest
-    ? "G"
-    : userName.slice(0, 2).toUpperCase();
+  const isGuest  = user?.guest;
+  const userName = isGuest ? t("continue_guest") : user?.displayName || user?.email?.split("@")[0] || "User";
+  const initials = isGuest ? "G" : userName.slice(0, 2).toUpperCase();
 
   const LANG_LABEL = language === "ro" ? "Română" : language === "ru" ? "Русский" : "English";
 
@@ -159,34 +159,19 @@ export default function Profile() {
         onPress: async () => { await logout(); router.replace("/language"); } },
     ]);
 
-  const handleDeleteAccount = () =>
-    Alert.alert(
-      t("delete_account"),
-      t("delete_account_confirm"),
-      [
-        { text: t("cancel"), style: "cancel" },
-        {
-          text: t("delete"),
-          style: "destructive",
-          onPress: () =>
-            Alert.alert(
-              "⚠️ " + t("delete_account"),
-              t("delete_account_warning"),
-              [
-                { text: t("cancel"), style: "cancel" },
-                {
-                  text: t("delete_everything"),
-                  style: "destructive",
-                  onPress: async () => {
-                    await deleteAccount();
-                    router.replace("/language");
-                  },
-                },
-              ]
-            ),
+  const handleDeleteAccount = () => {
+    Alert.alert(t("delete_account"), t("delete_account_confirm"), [
+      { text: t("cancel"), style: "cancel" },
+      {
+        text: t("delete"),
+        style: "destructive",
+        onPress: async () => {
+          await deleteAccount();
+          router.replace("/language");
         },
-      ],
-    );
+      },
+    ]);
+  };
 
   const handleNotifications = () => Linking.openSettings();
 
@@ -222,9 +207,10 @@ export default function Profile() {
 
   const bgColors = isDark
     ? [theme.bg, theme.bg2, theme.bg3]
-    : ["#EDE0FF", "#FAD4E8", "#FEF3C7"];
+    : ["#E9D5FF", "#FBCFE8", "#FEF3C7"];
 
   return (
+    <>
     <LinearGradient colors={bgColors} style={styles.container}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView
@@ -233,7 +219,7 @@ export default function Profile() {
       >
         {/* ── Hero ─────────────────────────────────────────── */}
         <LinearGradient
-          colors={["#C084FC", "#F472B6"]}
+          colors={["#7C3AED", "#6D28D9"]}
           start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
           style={styles.hero}
         >
@@ -251,7 +237,7 @@ export default function Profile() {
             </View>
           </TouchableOpacity>
 
-          <Text style={styles.heroName}>{isGuest ? t("continue_guest") : userName}</Text>
+          <Text style={styles.heroName}>{userName}</Text>
           <Text style={styles.heroSub}>{t("level_label")} {level} · {xp} XP · {xpToNext} {t("xp_to_next")}</Text>
 
           {/* XP bar */}
@@ -262,9 +248,9 @@ export default function Profile() {
 
         {/* ── Stats row ────────────────────────────────────── */}
         <View style={styles.statsRow}>
-          <StatBox icon="checkmark-circle" label="Done Today"    value={completedToday} color="#C084FC" theme={theme} />
-          <StatBox icon="flame"            label="Day Streak"    value={userStreak}     color="#F472B6" theme={theme} />
-          <StatBox icon="list"             label={t("tab_habits")} value={habits.length} color="#FBBF24" theme={theme} />
+          <StatBox icon="checkmark-circle" label="Done Today"    value={completedToday} color="#7C3AED" theme={theme} />
+          <StatBox icon="flame"            label="Day Streak"    value={userStreak}     color="#10B981" theme={theme} />
+          <StatBox icon="list"             label={t("tab_habits")} value={habits.length} color="#D97706" theme={theme} />
         </View>
 
         {/* ── New badge toast ──────────────────────────────── */}
@@ -479,6 +465,16 @@ export default function Profile() {
           )}
         </SectionCard>
 
+        {/* ── Statistics ───────────────────────────────────── */}
+        <TouchableOpacity
+          style={[styles.logoutBtn, { backgroundColor: theme.card, borderColor: isDark ? "#3B1F6E" : "#DDD6FE" }]}
+          onPress={() => router.push("/stats")}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="bar-chart-outline" size={20} color="#7C3AED" />
+          <Text style={[styles.logoutText, { color: "#7C3AED" }]}>{t("stats_view")}</Text>
+        </TouchableOpacity>
+
         {/* ── Logout ───────────────────────────────────────── */}
         <TouchableOpacity
           style={[styles.logoutBtn, { backgroundColor: theme.card, borderColor: isDark ? "#4B1D1D" : "#FCA5A5" }]}
@@ -493,6 +489,8 @@ export default function Profile() {
       </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
+
+</>
   );
 }
 
@@ -634,12 +632,47 @@ const styles = StyleSheet.create({
     color: "#7C3AED",
     letterSpacing: 1,
   },
+  heroNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 6,
+  },
   heroName: {
     fontSize: 26,
     fontWeight: "800",
     color: "white",
     letterSpacing: -0.3,
+  },
+  nickEditRow: {
+    flexDirection: "row",
+    alignItems: "center",
     marginBottom: 6,
+    gap: 6,
+  },
+  nickInput: {
+    borderBottomWidth: 1.5,
+    borderBottomColor: "rgba(255,255,255,0.7)",
+    color: "white",
+    fontSize: 20,
+    fontWeight: "700",
+    minWidth: 120,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+  },
+  nickSaveBtn: {
+    backgroundColor: "rgba(255,255,255,0.25)",
+    borderRadius: 20,
+    padding: 6,
+  },
+  nickCancelBtn: {
+    backgroundColor: "rgba(255,255,255,0.15)",
+    borderRadius: 20,
+    padding: 6,
+  },
+  nickError: {
+    color: "#ffe0e0",
+    fontSize: 12,
+    marginBottom: 4,
   },
   heroSub: {
     fontSize: 13,
@@ -720,7 +753,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#C084FC",
+    color: "#7C3AED",
     textTransform: "uppercase",
     letterSpacing: 1.2,
     marginBottom: 16,
@@ -969,5 +1002,69 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 16,
     letterSpacing: 0.2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 20,
+    padding: 24,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#DC2626",
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  modalMsg: {
+    fontSize: 14,
+    color: "#666",
+    textAlign: "center",
+    marginBottom: 18,
+  },
+  modalInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#f7f7f7",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+    marginBottom: 10,
+  },
+  modalInput: {
+    flex: 1,
+    marginLeft: 10,
+    fontSize: 15,
+    color: "#222",
+  },
+  modalError: {
+    color: "#DC2626",
+    fontSize: 13,
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  modalDeleteBtn: {
+    backgroundColor: "#DC2626",
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: "center",
+    marginTop: 4,
+  },
+  modalDeleteText: {
+    color: "white",
+    fontWeight: "700",
+    fontSize: 15,
+  },
+  modalCancel: {
+    textAlign: "center",
+    color: "#888",
+    fontSize: 14,
   },
 });

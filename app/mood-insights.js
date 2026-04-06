@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Circle, Defs, RadialGradient, Stop, Svg } from "react-native-svg";
+import { useAuth } from "../context/authcontext";
 import { useLanguage } from "../context/LanguageContext";
 import {
   getMoods,
@@ -372,6 +373,7 @@ function getLast7() {
 
 export default function MoodInsights() {
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
   const { t, language } = useLanguage();
   const [todayEntries, setTodayEntries] = useState([]);
   const [weekData, setWeekData] = useState({});
@@ -426,12 +428,12 @@ export default function MoodInsights() {
   );
 
   const handleEmoji = async (item) => {
-    await saveMood(item.emoji, item.score);
+    await saveMood(item.emoji, item.score, user?.uid);
     load();
   };
 
   const handleRemove = async (item) => {
-    await removeMood(item.emoji);
+    await removeMood(item.emoji, user?.uid);
     load();
   };
 
@@ -576,6 +578,25 @@ export default function MoodInsights() {
           );
         })}
       </View>
+
+      {/* ── Today's Log ── */}
+      {todayEntries.length > 0 && (
+        <>
+          <Text style={styles.sectionTitle}>{t("mood_today_log")}</Text>
+          <View style={styles.logCard}>
+            {[...todayEntries].reverse().map((entry, i) => {
+              const d = new Date(entry.timestamp);
+              const timeStr = d.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+              return (
+                <View key={i} style={[styles.logRow, i < todayEntries.length - 1 && styles.logRowBorder]}>
+                  <Text style={styles.logEmoji}>{entry.emoji}</Text>
+                  <Text style={styles.logTime}>{timeStr}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </>
+      )}
 
       {/* ── Week Strip ── */}
       <Text style={styles.sectionTitle}>{t("mood_this_week")}</Text>
@@ -850,6 +871,33 @@ const styles = StyleSheet.create({
   badgeTxt: { fontSize: 8, fontWeight: "800", color: "#FFF" },
 
   // ── Week strip
+  logCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    paddingVertical: 8,
+    paddingHorizontal: 18,
+    shadowColor: "#9333EA",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    elevation: 5,
+  },
+  logRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    gap: 12,
+  },
+  logRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3E8FF",
+  },
+  logEmoji: { fontSize: 26 },
+  logTime: {
+    fontSize: 15,
+    color: "#6B21A8",
+    fontWeight: "600",
+  },
   weekCard: {
     flexDirection: "row",
     justifyContent: "space-between",

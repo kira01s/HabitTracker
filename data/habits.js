@@ -18,8 +18,12 @@ export const habits = [
     ],
     toolNote:
       "Your daily water goal will be set automatically from the Water Calculator.",
+    toolNoteKey: "tool_banner_water",
     toolLink: "/tools/waterCalculator",
     toolLinkLabel: "Open Water Calculator",
+    toolLinkLabelKey: "open_water_calc",
+    autoFillKey: "waterGoal",       // AsyncStorage key → ml value
+    autoFillParam: null,            // no param field, just shown as info
   },
   {
     name: "Eat healthy",
@@ -44,8 +48,10 @@ export const habits = [
       },
     ],
     toolNote: "Use the Calorie Calculator to find your daily calorie needs.",
+    toolNoteKey: "tool_banner_calorie",
     toolLink: "/tools/calorieCalculator",
     toolLinkLabel: "Open Calorie Calculator",
+    toolLinkLabelKey: "open_calorie_calc",
   },
   {
     name: "Eat more protein",
@@ -70,8 +76,14 @@ export const habits = [
       },
     ],
     toolNote: "Use the Calorie Calculator to find your protein needs.",
+    toolNoteKey: "tool_banner_protein",
     toolLink: "/tools/calorieCalculator",
     toolLinkLabel: "Open Calorie Calculator",
+    toolLinkLabelKey: "open_calorie_calc",
+    autoFillKey: "calorieGoal",
+    autoFillParam: "dailyGoal",     // fill this param field
+    autoFillExtract: (data) => data?.macros?.maintain?.protein,
+    autoFillUnit: "g",
   },
   {
     name: "Eat less sugar",
@@ -96,8 +108,14 @@ export const habits = [
       },
     ],
     toolNote: "Use the Calorie Calculator to see your recommended daily sugar limit.",
+    toolNoteKey: "tool_banner_sugar",
     toolLink: "/tools/calorieCalculator",
     toolLinkLabel: "Open Calorie Calculator",
+    toolLinkLabelKey: "open_calorie_calc",
+    autoFillKey: "calorieGoal",
+    autoFillParam: "maxSugar",
+    autoFillExtract: (data) => data?.macros?.maintain?.sugar,
+    autoFillUnit: "g",
   },
   {
     name: "No junk food",

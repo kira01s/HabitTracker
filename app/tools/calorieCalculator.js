@@ -24,10 +24,10 @@ import { useLanguage } from "../../context/LanguageContext";
 import BirthdatePicker, { calcAge } from "../../components/BirthdatePicker";
 
 const ACTIVITIES = [
-  { key: "sedentary", emoji: "🛋️", label: "Sedentary",  desc: "Little / no exercise", multiplier: 1.2 },
-  { key: "light",     emoji: "🚶", label: "Light",      desc: "1–3 days/week",        multiplier: 1.375 },
-  { key: "moderate",  emoji: "🏃", label: "Moderate",   desc: "3–5 days/week",        multiplier: 1.55 },
-  { key: "active",    emoji: "💪", label: "Active",     desc: "6–7 days/week",        multiplier: 1.725 },
+  { key: "sedentary", emoji: "🛋️", labelKey: "cal_sedentary", descKey: "cal_sedentary_desc", multiplier: 1.2 },
+  { key: "light",     emoji: "🚶", labelKey: "cal_light",     descKey: "cal_light_desc",     multiplier: 1.375 },
+  { key: "moderate",  emoji: "🏃", labelKey: "cal_moderate",  descKey: "cal_moderate_desc",  multiplier: 1.55 },
+  { key: "active",    emoji: "💪", labelKey: "cal_active",    descKey: "cal_active_desc",    multiplier: 1.725 },
 ];
 
 export default function CalorieCalculator() {
@@ -178,13 +178,13 @@ export default function CalorieCalculator() {
             <Text style={s.heroEmoji}>🔥</Text>
             <Text style={s.heroTitle}>{t("cal_calc_title")}</Text>
             <Text style={s.heroSub}>
-              {showResults ? `${maintenance} kcal · maintenance` : "Find your daily calorie needs"}
+              {showResults ? t("cal_kcal_maintenance", { n: maintenance }) : t("cal_hero_sub")}
             </Text>
           </View>
           {showResults && (
             <TouchableOpacity style={s.editBadge} onPress={() => setIsEditing(true)}>
               <Ionicons name="create-outline" size={14} color="#A855F7" />
-              <Text style={s.editBadgeTxt}>Edit</Text>
+              <Text style={s.editBadgeTxt}>{t("cal_edit_badge")}</Text>
             </TouchableOpacity>
           )}
         </LinearGradient>
@@ -210,10 +210,10 @@ export default function CalorieCalculator() {
           <View style={s.cycleConnected}>
             <Ionicons name="checkmark-circle" size={15} color="#10B981" />
             <Text style={s.cycleConnectedTxt}>
-              Cycle connected · {cyclePhase} phase
+              {t("cal_cycle_phase", { phase: cyclePhase })}
             </Text>
             <TouchableOpacity onPress={() => router.push("/tools/cycleTracker")}>
-              <Text style={s.cycleConnectedLink}>Edit →</Text>
+              <Text style={s.cycleConnectedLink}>{t("cal_cycle_edit")}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -230,7 +230,7 @@ export default function CalorieCalculator() {
                   onPress={() => setUnit(u)}
                 >
                   <Text style={[s.segTxt, unit === u && s.segTxtActive]}>
-                    {u === "metric" ? "kg / cm" : "lbs / in"}
+                    {u === "metric" ? t("cal_unit_metric") : t("cal_unit_imperial")}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -243,13 +243,13 @@ export default function CalorieCalculator() {
                 style={[s.genderBtn, gender === "female" && s.genderFemale]}
                 onPress={() => setGender("female")}
               >
-                <Text style={[s.genderTxt, gender === "female" && { color: "#EC4899" }]}>♀ Female</Text>
+                <Text style={[s.genderTxt, gender === "female" && { color: "#EC4899" }]}>{t("cal_female")}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[s.genderBtn, gender === "male" && s.genderMale]}
                 onPress={() => setGender("male")}
               >
-                <Text style={[s.genderTxt, gender === "male" && { color: "#3B82F6" }]}>♂ Male</Text>
+                <Text style={[s.genderTxt, gender === "male" && { color: "#3B82F6" }]}>{t("cal_male")}</Text>
               </TouchableOpacity>
             </View>
 
@@ -299,9 +299,9 @@ export default function CalorieCalculator() {
                 >
                   <Text style={s.actEmoji}>{lvl.emoji}</Text>
                   <Text style={[s.actLabel, activity === lvl.key && s.actLabelActive]}>
-                    {lvl.label}
+                    {t(lvl.labelKey)}
                   </Text>
-                  <Text style={s.actDesc}>{lvl.desc}</Text>
+                  <Text style={s.actDesc}>{t(lvl.descKey)}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -320,7 +320,7 @@ export default function CalorieCalculator() {
             {hasSaved && (
               <View style={s.savedBanner}>
                 <Ionicons name="checkmark-circle" size={15} color="#059669" />
-                <Text style={s.savedTxt}>Saved · tap Edit to recalculate</Text>
+                <Text style={s.savedTxt}>{t("cal_saved_banner")}</Text>
               </View>
             )}
 
@@ -329,10 +329,10 @@ export default function CalorieCalculator() {
               const mood = getMoodInfo(cyclePhase);
               return (
                 <View style={[s.resultCard, { borderLeftColor: mood.color }]}>
-                  <Text style={s.resultLabel}>{mood.emoji} {cyclePhase} Phase</Text>
+                  <Text style={s.resultLabel}>{mood.emoji} {t("cal_cycle_phase_label", { phase: cyclePhase })}</Text>
                   <Text style={s.resultSub}>{getPhaseAdvice(cyclePhase)}</Text>
                   <Text style={[s.resultAdj, { color: adjustment > 0 ? "#D97706" : "#10B981" }]}>
-                    {adjustment > 0 ? `+${adjustment} kcal adjusted` : "No adjustment"}
+                    {adjustment > 0 ? t("cal_kcal_adjusted", { n: adjustment }) : t("cal_no_kcal_adj")}
                   </Text>
                 </View>
               );
@@ -343,7 +343,7 @@ export default function CalorieCalculator() {
               const st = getBmiStatus(bmi);
               return (
                 <View style={[s.resultCard, { borderLeftColor: st.color }]}>
-                  <Text style={s.resultLabel}>BMI</Text>
+                  <Text style={s.resultLabel}>{t("cal_bmi_label")}</Text>
                   <Text style={[s.resultKcal, { color: st.color, fontSize: 36 }]}>{bmi}</Text>
                   <Text style={[s.resultSub, { color: st.color, fontWeight: "600" }]}>{st.label}</Text>
                   <Text style={s.resultSub}>{t("cal_bmi_scale")}</Text>
@@ -378,21 +378,21 @@ export default function CalorieCalculator() {
             {macros && (() => {
               const m = macros[macroGoal];
               const GOAL_TABS = [
-                { key: "loss",     label: "Weight Loss",  color: "#EC4899" },
-                { key: "maintain", label: "Maintain",     color: "#A855F7" },
-                { key: "gain",     label: "Weight Gain",  color: "#F59E0B" },
+                { key: "loss",     label: t("cal_weight_loss"),  color: "#EC4899" },
+                { key: "maintain", label: t("cal_goal_maintain"), color: "#A855F7" },
+                { key: "gain",     label: t("cal_weight_gain"),  color: "#F59E0B" },
               ];
               const ITEMS = [
-                { label: "Protein", g: m.protein, kcal: m.proteinKcal, color: "#EF4444", bg: "#FEF2F2",
-                  desc: macroGoal === "loss" ? "2.2g/kg — preserve muscle" : macroGoal === "gain" ? "1.9g/kg — build muscle" : "1.7g/kg — maintain" },
-                { label: "Carbs",   g: m.carbs,   kcal: m.carbsKcal,   color: "#F59E0B", bg: "#FFFBEB", desc: "~28% of calories" },
-                { label: "Fat",     g: m.fat,     kcal: m.fatKcal,     color: "#8B5CF6", bg: "#F5F3FF", desc: "~28% of calories" },
-                { label: "Fiber",   g: m.fiber,   kcal: null,           color: "#10B981", bg: "#ECFDF5", desc: "Daily minimum" },
-                { label: "Sugar",   g: `< ${m.sugar}`, kcal: null,     color: "#EC4899", bg: "#FDF2F8", desc: "Max added sugars" },
+                { label: t("cal_macro_protein"), g: m.protein, kcal: m.proteinKcal, color: "#EF4444", bg: "#FEF2F2",
+                  desc: macroGoal === "loss" ? t("cal_protein_desc_loss") : macroGoal === "gain" ? t("cal_protein_desc_gain") : t("cal_protein_desc_maintain") },
+                { label: t("cal_macro_carbs"),   g: m.carbs,   kcal: m.carbsKcal,   color: "#F59E0B", bg: "#FFFBEB", desc: t("cal_carbs_desc") },
+                { label: t("cal_macro_fat"),     g: m.fat,     kcal: m.fatKcal,     color: "#8B5CF6", bg: "#F5F3FF", desc: t("cal_fat_desc") },
+                { label: t("cal_macro_fiber"),   g: m.fiber,   kcal: null,           color: "#10B981", bg: "#ECFDF5", desc: t("cal_fiber_desc") },
+                { label: t("cal_macro_sugar"),   g: `< ${m.sugar}`, kcal: null,     color: "#EC4899", bg: "#FDF2F8", desc: t("cal_sugar_desc") },
               ];
               return (
                 <View style={s.macroCard}>
-                  <Text style={s.macroTitle}>Daily Macronutrients</Text>
+                  <Text style={s.macroTitle}>{t("cal_macro_title")}</Text>
                   {/* Goal tabs */}
                   <View style={s.macroTabs}>
                     {GOAL_TABS.map(tab => (

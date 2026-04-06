@@ -23,34 +23,26 @@ export default function WaterCalculator() {
   const [weight, setWeight] = useState("");
   const [saved, setSaved] = useState(false);
   const [savedGoal, setSavedGoal] = useState(null);
-  const [editMode, setEditMode] = useState(false);
 
   useEffect(() => {
     loadSavedGoal();
   }, []);
 
-  // Live result — recalculates as user types
   const wRaw = Number(weight.toString().replace(",", ".").trim());
-  const liveResult = wRaw > 0 && !isNaN(wRaw)
-    ? Math.round((unit === "lbs" ? wRaw * 0.453592 : wRaw) * 35)
-    : null;
+  const liveResult =
+    wRaw > 0 && !isNaN(wRaw)
+      ? Math.round((unit === "lbs" ? wRaw * 0.453592 : wRaw) * 35)
+      : null;
 
-  // Reset saved badge when weight changes
-  useEffect(() => { setSaved(false); }, [weight, unit]);
+  useEffect(() => {
+    setSaved(false);
+  }, [weight, unit]);
 
   const loadSavedGoal = async () => {
     try {
       const stored = await AsyncStorage.getItem("waterGoal");
-      if (stored) {
-        setSavedGoal(Number(stored));
-        setEditMode(false);
-      } else {
-        setEditMode(true);
-      }
-    } catch (error) {
-      console.log("Error loading water goal:", error);
-      setEditMode(true);
-    }
+      if (stored) setSavedGoal(Number(stored));
+    } catch (_) {}
   };
 
   const saveGoal = async () => {
@@ -61,62 +53,74 @@ export default function WaterCalculator() {
     try {
       await AsyncStorage.setItem("waterGoal", liveResult.toString());
       await AsyncStorage.setItem("userWeightKg", wKg.toString());
-    } catch (error) {
-      console.log("Error saving water goal:", error);
-    }
+    } catch (_) {}
+    setTimeout(() => router.back(), 1500);
   };
 
   const weightLabel = unit === "lbs" ? t("weight_lbs") : t("weight_kg");
 
   return (
-    <LinearGradient colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]} style={styles.gradient}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-        {/* Back button */}
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="chevron-back" size={22} color="#A855F7" />
-          <Text style={styles.backText}>{t("back")}</Text>
-        </TouchableOpacity>
+    <LinearGradient
+      colors={["#EFF6FF", "#DBEAFE", "#EFF6FF"]}
+      style={styles.gradient}
+    >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <ScrollView
+          contentContainerStyle={styles.container}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Back */}
+          <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+            <Ionicons name="chevron-back" size={22} color="#2563EB" />
+            <Text style={styles.backText}>{t("back")}</Text>
+          </TouchableOpacity>
 
-        <Text style={styles.title}>💧 {t("water_calc_title")}</Text>
-
-        {/* Saved goal display (when not in edit mode) */}
-        {savedGoal !== null && !editMode && (
-          <View style={styles.savedCard}>
-            <Text style={styles.savedCardLabel}>{t("water_current_goal_label")}</Text>
-            <Text style={styles.savedCardValue}>{savedGoal} ml</Text>
-            <Text style={styles.savedCardLiters}>
-              {(savedGoal / 1000).toFixed(1)} {t("water_liters_day")}
-            </Text>
-            <TouchableOpacity
-              style={styles.editButton}
-              onPress={() => setEditMode(true)}
-            >
-              <Ionicons name="pencil-outline" size={16} color="#7C3AED" />
-              <Text style={styles.editButtonText}>{t("edit")}</Text>
-            </TouchableOpacity>
+          {/* Header */}
+          <View style={styles.header}>
+            <Text style={styles.headerEmoji}>💧</Text>
+            <View>
+              <Text style={styles.title}>{t("water_calc_title")}</Text>
+              <Text style={styles.subtitle}>{t("water_info")}</Text>
+            </View>
           </View>
-        )}
 
-        {/* Edit / input mode */}
-        {editMode && (
+          {/* Saved goal banner */}
+          {savedGoal !== null && !saved && (
+            <View style={styles.savedBanner}>
+              <Ionicons name="checkmark-circle" size={18} color="#2563EB" />
+              <Text style={styles.savedBannerTxt}>
+                {t("water_current_goal_label")}:{" "}
+                <Text style={styles.savedBannerVal}>{savedGoal} ml</Text>
+                {"  ·  "}
+                {(savedGoal / 1000).toFixed(1)} {t("water_liters_day")}
+              </Text>
+            </View>
+          )}
+
+          {/* Calculator card */}
           <View style={styles.card}>
-            <Text style={styles.info}>{t("water_info")}</Text>
-
             {/* Unit toggle */}
             <View style={styles.unitToggleRow}>
-              <TouchableOpacity
-                style={[styles.unitBtn, unit === "kg" && styles.unitActive]}
-                onPress={() => setUnit("kg")}
-              >
-                <Text style={[styles.unitText, unit === "kg" && styles.unitTextActive]}>kg</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.unitBtn, unit === "lbs" && styles.unitActive]}
-                onPress={() => setUnit("lbs")}
-              >
-                <Text style={[styles.unitText, unit === "lbs" && styles.unitTextActive]}>lbs</Text>
-              </TouchableOpacity>
+              {["kg", "lbs"].map((u) => (
+                <TouchableOpacity
+                  key={u}
+                  style={[styles.unitBtn, unit === u && styles.unitActive]}
+                  onPress={() => setUnit(u)}
+                >
+                  <Text
+                    style={[
+                      styles.unitText,
+                      unit === u && styles.unitTextActive,
+                    ]}
+                  >
+                    {u}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
 
             <Text style={styles.label}>{weightLabel}</Text>
@@ -124,12 +128,13 @@ export default function WaterCalculator() {
               style={styles.input}
               keyboardType="numeric"
               placeholder={unit === "lbs" ? "e.g. 154" : "e.g. 70"}
+              placeholderTextColor="#93C5FD"
               value={weight}
               onChangeText={setWeight}
             />
 
             {/* Live result */}
-            {liveResult !== null && (
+            {liveResult !== null ? (
               <View style={styles.resultBox}>
                 <Text style={styles.resultLabel}>{t("water_should_drink")}</Text>
                 <Text style={styles.resultMl}>{liveResult} ml</Text>
@@ -137,223 +142,196 @@ export default function WaterCalculator() {
                   {(liveResult / 1000).toFixed(1)} {t("water_liters_day")}
                 </Text>
               </View>
+            ) : (
+              <View style={styles.placeholderBox}>
+                <Text style={styles.placeholderTxt}>
+                  💡 {t("formula_water")}
+                </Text>
+              </View>
             )}
 
             <TouchableOpacity
-              style={[styles.button, !liveResult && styles.buttonDisabled]}
+              style={[styles.button, !liveResult && styles.buttonDisabled, saved && styles.buttonSaved]}
               onPress={saveGoal}
-              disabled={!liveResult}
+              disabled={!liveResult || saved}
             >
               <Text style={styles.buttonText}>
                 {saved ? t("water_saved_goal_btn") : t("water_save_goal_btn")}
               </Text>
             </TouchableOpacity>
-          </View>
-        )}
 
-        <View style={{ height: 40 }} />
-      </ScrollView>
+          </View>
+
+          <View style={{ height: 40 }} />
+        </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: {
-    flex: 1,
-  },
-
+  gradient: { flex: 1 },
   container: {
     paddingTop: 60,
     paddingHorizontal: 20,
-    alignItems: "center",
   },
-
   backButton: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    marginBottom: 12,
+    marginBottom: 20,
   },
-
   backText: {
     fontSize: 16,
-    color: "#A855F7",
+    color: "#2563EB",
     fontWeight: "600",
     marginLeft: 2,
   },
-
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
+  header: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
     marginBottom: 20,
-    alignSelf: "flex-start",
   },
-
-  savedCard: {
-    width: "100%",
-    backgroundColor: "white",
-    borderRadius: 24,
-    padding: 24,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 5,
-    marginBottom: 16,
-  },
-
-  savedCardLabel: {
-    fontSize: 13,
-    color: "#6B7280",
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginBottom: 6,
-  },
-
-  savedCardValue: {
-    fontSize: 42,
+  headerEmoji: { fontSize: 44, lineHeight: 52 },
+  title: {
+    fontSize: 26,
     fontWeight: "800",
-    color: "#2563EB",
+    color: "#1E3A8A",
     marginBottom: 4,
   },
-
-  savedCardLiters: {
-    fontSize: 16,
-    color: "#6B7280",
-    marginBottom: 16,
+  subtitle: {
+    fontSize: 13,
+    color: "#3B82F6",
+    lineHeight: 19,
+    maxWidth: 260,
   },
-
-  editButton: {
+  savedBanner: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EDE9FE",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    gap: 8,
+    backgroundColor: "#DBEAFE",
     borderRadius: 14,
-    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
   },
-
-  editButtonText: {
-    fontSize: 14,
-    color: "#7C3AED",
-    fontWeight: "600",
+  savedBannerTxt: {
+    fontSize: 13,
+    color: "#1D4ED8",
+    flex: 1,
+    flexWrap: "wrap",
   },
-
+  savedBannerVal: { fontWeight: "800" },
   card: {
-    width: "100%",
     backgroundColor: "white",
     borderRadius: 24,
-    padding: 20,
-    shadowColor: "#000",
+    padding: 22,
+    shadowColor: "#3B82F6",
     shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 5,
+    shadowRadius: 14,
+    elevation: 4,
     marginBottom: 16,
   },
-
-  info: {
-    fontSize: 14,
-    color: "#6B7280",
-    marginBottom: 20,
-    lineHeight: 21,
-  },
-
   unitToggleRow: {
     flexDirection: "row",
-    backgroundColor: "#F3F4F6",
+    backgroundColor: "#EFF6FF",
     borderRadius: 12,
     padding: 4,
-    marginBottom: 18,
+    marginBottom: 20,
   },
-
   unitBtn: {
     flex: 1,
     paddingVertical: 9,
     borderRadius: 8,
     alignItems: "center",
   },
-
   unitActive: {
-    backgroundColor: "#fff",
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
+    backgroundColor: "#2563EB",
+    shadowColor: "#2563EB",
+    shadowOpacity: 0.3,
     shadowRadius: 4,
     elevation: 2,
   },
-
-  unitText: {
-    fontSize: 14,
-    color: "#6B7280",
-    fontWeight: "500",
-  },
-
-  unitTextActive: {
-    color: "#7C3AED",
-    fontWeight: "700",
-  },
-
+  unitText: { fontSize: 14, color: "#93C5FD", fontWeight: "600" },
+  unitTextActive: { color: "white", fontWeight: "800" },
   label: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#374151",
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#6B7280",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
     marginBottom: 8,
   },
-
   input: {
-    backgroundColor: "#F3F4F6",
-    padding: 14,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1.5,
+    borderColor: "#BFDBFE",
     borderRadius: 14,
-    marginBottom: 18,
-    fontSize: 15,
+    padding: 14,
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#1E3A8A",
+    marginBottom: 4,
   },
-
-  button: {
-    backgroundColor: "#3B82F6",
-    padding: 15,
-    borderRadius: 20,
+  placeholderBox: {
     alignItems: "center",
-    marginTop: 16,
+    paddingVertical: 24,
+  },
+  placeholderTxt: {
+    fontSize: 13,
+    color: "#93C5FD",
+    textAlign: "center",
+    lineHeight: 20,
+  },
+  resultBox: {
+    alignItems: "center",
+    paddingVertical: 20,
+    backgroundColor: "#EFF6FF",
+    borderRadius: 18,
+    marginVertical: 12,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  resultLabel: {
+    fontSize: 13,
+    color: "#3B82F6",
+    fontWeight: "600",
+    marginBottom: 4,
+  },
+  resultMl: {
+    fontSize: 52,
+    fontWeight: "800",
+    color: "#1D4ED8",
+    letterSpacing: -1,
+  },
+  resultLiters: {
+    fontSize: 15,
+    color: "#60A5FA",
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  button: {
+    backgroundColor: "#2563EB",
+    padding: 16,
+    borderRadius: 16,
+    alignItems: "center",
+    marginTop: 8,
+    shadowColor: "#2563EB",
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 3,
   },
   buttonDisabled: {
     backgroundColor: "#BFDBFE",
+    shadowOpacity: 0,
+    elevation: 0,
   },
-
-  buttonText: {
-    color: "white",
-    fontWeight: "700",
-    fontSize: 16,
+  buttonSaved: {
+    backgroundColor: "#10B981",
+    shadowColor: "#10B981",
   },
-
-  resultBox: {
-    marginTop: 22,
-    alignItems: "center",
-  },
-
-  resultLabel: {
-    fontSize: 15,
-    color: "#6B7280",
-    marginBottom: 4,
-  },
-
-  resultMl: {
-    fontSize: 42,
-    fontWeight: "800",
-    color: "#2563EB",
-    marginVertical: 4,
-  },
-
-  resultLiters: {
-    fontSize: 16,
-    color: "#6B7280",
-    marginBottom: 8,
-  },
-
-  savedText: {
-    marginTop: 6,
-    fontSize: 13,
-    color: "#10B981",
-    fontWeight: "600",
-  },
+  buttonText: { color: "white", fontWeight: "800", fontSize: 15 },
 });

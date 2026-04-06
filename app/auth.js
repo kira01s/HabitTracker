@@ -2,8 +2,10 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -25,26 +27,58 @@ import {
   Quicksand_700Bold,
   useFonts,
 } from "@expo-google-fonts/quicksand";
+import {
+  Nunito_600SemiBold,
+  Nunito_700Bold,
+} from "@expo-google-fonts/nunito";
 
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "../context/authcontext";
 import { useLanguage } from "../context/LanguageContext";
+import { firebaseForgotPassword } from "../services/firebase";
+
+const toEmail = (username) =>
+  username.includes("@") ? username : `${username}@habittracker.app`;
+
+// Maps Firebase error codes to translation keys
+function getAuthErrorKey(code) {
+  switch (code) {
+    case "auth/invalid-email":         return "auth_err_invalid_email";
+    case "auth/user-not-found":        return "auth_err_user_not_found";
+    case "auth/wrong-password":        return "auth_err_wrong_password";
+    case "auth/invalid-credential":    return "auth_err_invalid_credential";
+    case "auth/email-already-in-use":  return "auth_err_email_in_use";
+    case "auth/weak-password":         return "auth_err_weak_password";
+    case "auth/network-request-failed":return "auth_err_network";
+    case "auth/too-many-requests":     return "auth_err_too_many";
+    default:                           return "auth_err_generic";
+  }
+}
 
 export default function Auth() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, register } = useAuth();
   const { t, language } = useLanguage();
-  const qBold = language === "ru" ? undefined : "Quicksand_700Bold";
-  const qSemi = language === "ru" ? undefined : "Quicksand_600SemiBold";
+  const isRu = language === "ru";
+  const qBold = isRu ? "Nunito_700Bold" : "Quicksand_700Bold";
+  const qSemi = isRu ? "Nunito_600SemiBold" : "Quicksand_600SemiBold";
 
   const [isRegister, setIsRegister] = useState(false);
-  const [identifier, setIdentifier] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const [forgotVisible, setForgotVisible] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
 
   const [fontsLoaded] = useFonts({
     Quicksand_600SemiBold,
     Quicksand_700Bold,
+    Nunito_600SemiBold,
+    Nunito_700Bold,
   });
 
   const float1 = useSharedValue(0);
@@ -60,11 +94,9 @@ export default function Auth() {
   const shape1Style = useAnimatedStyle(() => ({
     transform: [{ translateY: float1.value }],
   }));
-
   const shape2Style = useAnimatedStyle(() => ({
     transform: [{ translateY: float2.value }],
   }));
-
   const shape3Style = useAnimatedStyle(() => ({
     transform: [{ translateY: float3.value }],
   }));
@@ -76,31 +108,59 @@ export default function Auth() {
       { text: t("cancel"), style: "cancel" },
       {
         text: t("continue"),
-        onPress: () => {
+        onPress: async () => {
           try {
-            login({ guest: true, identifier: "guest" });
+            await login("guest", "");
           } catch (e) {
-            console.log("Guest login skipped:", e);
-          } finally {
-            router.replace("/(tabs)/home");
+            console.log("Guest login error:", e);
           }
+          router.replace("/(tabs)/home");
         },
       },
     ]);
   };
 
   const handleAuth = async () => {
-    if (!identifier || !password) {
-      Alert.alert(t("missing_info"), t("fill_fields"));
+    setError("");
+    if (!email || !password) {
+      setError(t("fill_fields"));
       return;
     }
 
-    await login({ identifier });
+    setLoading(true);
+    try {
+      if (isRegister) {
+        await register(toEmail(email.trim()), password);
+        router.replace("/quiz");
+      } else {
+        await login(toEmail(email.trim()), password);
+        router.replace("/(tabs)/home");
+      }
+    } catch (e) {
+      const key = getAuthErrorKey(e.code);
+      setError(t(key));
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    if (isRegister) {
-      router.replace("/quiz");
-    } else {
-      router.replace("/(tabs)/home");
+  const handleForgotPassword = async () => {
+    setError("");
+    if (!resetEmail.trim()) {
+      setError(t("fill_email"));
+      return;
+    }
+    setResetLoading(true);
+    try {
+      await firebaseForgotPassword(resetEmail.trim());
+      setForgotVisible(false);
+      setResetEmail("");
+      Alert.alert("", t("forgot_password_sent"));
+    } catch (e) {
+      const key = getAuthErrorKey(e.code);
+      setError(t(key));
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -109,97 +169,182 @@ export default function Auth() {
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-    <LinearGradient
-      colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
-      style={styles.container}
-    >
-      <Animated.View style={[styles.shape1, shape1Style]} />
-      <Animated.View style={[styles.shape2, shape2Style]} />
-      <Animated.View style={[styles.shape3, shape3Style]} />
+      <LinearGradient
+        colors={["#f5d6ff", "#ffdede", "#f6e7c7"]}
+        style={styles.container}
+      >
+        <Animated.View style={[styles.shape1, shape1Style]} />
+        <Animated.View style={[styles.shape2, shape2Style]} />
+        <Animated.View style={[styles.shape3, shape3Style]} />
 
-      <Animated.View entering={FadeInUp.duration(800)} style={styles.card}>
-        <Text style={[styles.title, { fontFamily: qBold }]}>
-          {t("auth_title")}
-        </Text>
-        <Text style={[styles.subtitle, { fontFamily: qSemi }]}>
-          {t("auth_subtitle")}
-        </Text>
+        <Animated.View entering={FadeInUp.duration(800)} style={styles.card}>
+          <Text style={[styles.title, { fontFamily: qBold }]}>
+            {t("auth_title")}
+          </Text>
+          <Text style={[styles.subtitle, { fontFamily: qSemi }]}>
+            {t("auth_subtitle")}
+          </Text>
 
-        <TouchableOpacity style={styles.googleBtn} disabled={true}>
-          <View style={styles.socialRow}>
-            <FontAwesome name="google" size={20} color="#DB4437" />
-            <Text
-              style={[styles.btnText, { color: "#aaa", fontFamily: qSemi }]}
+          <TouchableOpacity style={styles.googleBtn} disabled={true}>
+            <View style={styles.socialRow}>
+              <FontAwesome name="google" size={20} color="#DB4437" />
+              <Text style={[styles.btnText, { color: "#aaa", fontFamily: qSemi }]}>
+                {t("continue_google")} ({t("coming_soon")})
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.appleBtn} disabled={true}>
+            <View style={styles.socialRow}>
+              <Ionicons name="logo-apple" size={22} color="#aaa" />
+              <Text style={[styles.btnText, { color: "#aaa", fontFamily: qSemi }]}>
+                {t("continue_apple")} ({t("coming_soon")})
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <View style={styles.dividerContainer}>
+            <View style={styles.dividerLine} />
+            <Text style={[styles.dividerText, { fontFamily: qSemi }]}>
+              {t("or")}
+            </Text>
+            <View style={styles.dividerLine} />
+          </View>
+
+          <View style={styles.inputWrapper}>
+            <Ionicons name="person-outline" size={20} color="#555" />
+            <TextInput
+              placeholder={t("username_placeholder")}
+              placeholderTextColor="#555"
+              style={[styles.input, { fontFamily: qSemi }]}
+              value={email}
+              onChangeText={(v) => { setEmail(v); setError(""); }}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </View>
+
+          <View style={styles.inputWrapper}>
+            <Ionicons name="lock-closed-outline" size={20} color="#555" />
+            <TextInput
+              placeholder={t("password_placeholder")}
+              placeholderTextColor="#555"
+              secureTextEntry
+              style={[styles.input, { fontFamily: qSemi }]}
+              value={password}
+              onChangeText={(v) => { setPassword(v); setError(""); }}
+            />
+          </View>
+
+          {error ? (
+            <Text style={[styles.errorText, { fontFamily: qSemi }]}>{error}</Text>
+          ) : null}
+
+          {!isRegister && (
+            <TouchableOpacity
+              onPress={() => { setError(""); setForgotVisible(true); }}
+              style={styles.forgotBtn}
             >
-              {t("continue_google")} ({t("coming_soon")})
-            </Text>
-          </View>
-        </TouchableOpacity>
+              <Text style={[styles.forgotText, { fontFamily: qSemi }]}>
+                {t("forgot_password")}
+              </Text>
+            </TouchableOpacity>
+          )}
 
-        <TouchableOpacity style={styles.appleBtn}>
-          <View style={styles.socialRow}>
-            <Ionicons name="logo-apple" size={22} color="black" />
-            <Text style={[styles.btnText, { fontFamily: qSemi }]}>
-              {t("continue_apple")}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <View style={styles.dividerContainer}>
-          <View style={styles.dividerLine} />
-          <Text style={[styles.dividerText, { fontFamily: qSemi }]}>
-            {t("or")}
-          </Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.inputWrapper}>
-          <Ionicons name="person-outline" size={20} color="#555" />
-          <TextInput
-            placeholder={t("email_placeholder")}
-            placeholderTextColor="#555"
-            style={[styles.input, { fontFamily: qSemi }]}
-            value={identifier}
-            onChangeText={setIdentifier}
-          />
-        </View>
-
-        <View style={styles.inputWrapper}>
-          <Ionicons name="lock-closed-outline" size={20} color="#555" />
-          <TextInput
-            placeholder={t("password_placeholder")}
-            placeholderTextColor="#555"
-            secureTextEntry
-            style={[styles.input, { fontFamily: qSemi }]}
-            value={password}
-            onChangeText={setPassword}
-          />
-        </View>
-
-        <TouchableOpacity style={styles.mainBtn} onPress={handleAuth}>
-          <LinearGradient
-            colors={["#ff9aa2", "#ff6f91", "#ff4d6d"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.gradientBtn}
+          <TouchableOpacity
+            style={styles.mainBtn}
+            onPress={handleAuth}
+            disabled={loading}
           >
-            <Text style={[styles.mainText, { fontFamily: qBold }]}>
-              {isRegister ? t("register") : t("login")}
+            <LinearGradient
+              colors={["#ff9aa2", "#ff6f91", "#ff4d6d"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.gradientBtn}
+            >
+              {loading ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={[styles.mainText, { fontFamily: qBold }]}>
+                  {isRegister ? t("register") : t("login")}
+                </Text>
+              )}
+            </LinearGradient>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={() => { setIsRegister(!isRegister); setError(""); }}>
+            <Text style={styles.switch}>
+              {isRegister ? t("have_account") : t("no_account")}
             </Text>
-          </LinearGradient>
-        </TouchableOpacity>
+          </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => setIsRegister(!isRegister)}>
-          <Text style={styles.switch}>
-            {isRegister ? t("have_account") : t("no_account")}
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity onPress={guestAlert}>
+            <Text style={styles.guest}>{t("continue_guest")}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      </LinearGradient>
 
-        <TouchableOpacity onPress={guestAlert}>
-          <Text style={styles.guest}>{t("continue_guest")}</Text>
-        </TouchableOpacity>
-      </Animated.View>
-    </LinearGradient>
+      {/* Forgot Password Modal */}
+      <Modal
+        visible={forgotVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setForgotVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={[styles.modalTitle, { fontFamily: qBold }]}>
+              {t("forgot_password_title")}
+            </Text>
+            <Text style={[styles.modalMsg, { fontFamily: qSemi }]}>
+              {t("forgot_password_msg")}
+            </Text>
+
+            <View style={styles.inputWrapper}>
+              <Ionicons name="mail-outline" size={20} color="#555" />
+              <TextInput
+                placeholder={t("forgot_password_email_label")}
+                placeholderTextColor="#555"
+                style={[styles.input, { fontFamily: qSemi }]}
+                value={resetEmail}
+                onChangeText={(v) => { setResetEmail(v); setError(""); }}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
+            {error ? (
+              <Text style={[styles.errorText, { fontFamily: qSemi }]}>{error}</Text>
+            ) : null}
+
+            <TouchableOpacity
+              style={styles.mainBtn}
+              onPress={handleForgotPassword}
+              disabled={resetLoading}
+            >
+              <LinearGradient
+                colors={["#ff9aa2", "#ff6f91", "#ff4d6d"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.gradientBtn}
+              >
+                {resetLoading ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text style={[styles.mainText, { fontFamily: qBold }]}>
+                    {t("send_reset_link")}
+                  </Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={() => { setForgotVisible(false); setError(""); setResetEmail(""); }}>
+              <Text style={[styles.switch, { fontFamily: qSemi }]}>{t("cancel")}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -239,7 +384,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     padding: 14,
     borderRadius: 15,
-    marginBottom: 10,
+    marginBottom: 15,
     alignItems: "center",
     borderWidth: 1,
     borderColor: "#eee",
@@ -257,7 +402,7 @@ const styles = StyleSheet.create({
   dividerContainer: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 15,
+    marginBottom: 15,
   },
   dividerLine: {
     flex: 1,
@@ -274,7 +419,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#f7f7f7",
     borderRadius: 15,
     paddingHorizontal: 15,
-    marginBottom: 15,
+    marginBottom: 12,
     height: 50,
   },
   input: {
@@ -282,6 +427,20 @@ const styles = StyleSheet.create({
     marginLeft: 10,
     fontSize: 16,
     color: "#222",
+  },
+  errorText: {
+    color: "#e53935",
+    fontSize: 13,
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  forgotBtn: {
+    alignSelf: "flex-end",
+    marginBottom: 10,
+  },
+  forgotText: {
+    color: "#ff6f91",
+    fontSize: 13,
   },
   mainBtn: {
     marginTop: 5,
@@ -334,5 +493,29 @@ const styles = StyleSheet.create({
     top: 200,
     right: -30,
     opacity: 0.4,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 25,
+  },
+  modalCard: {
+    width: "100%",
+    backgroundColor: "white",
+    borderRadius: 25,
+    padding: 25,
+  },
+  modalTitle: {
+    fontSize: 22,
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  modalMsg: {
+    fontSize: 14,
+    color: "#777",
+    textAlign: "center",
+    marginBottom: 20,
   },
 });
