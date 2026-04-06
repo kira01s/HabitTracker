@@ -2,6 +2,8 @@ export default {
   // ── General ──────────────────────────────────────────
   ok: "OK",
   cancel: "Отмена",
+  error: "Ошибка",
+  param_invalid_value: "Введите корректное число от 1 до 99 999.",
   save: "Сохранить",
   delete: "Удалить",
   edit: "Изменить",
@@ -96,6 +98,12 @@ export default {
   add_first_habit: "＋  Добавить первую привычку",
   delete_habit_title: "Удалить привычку",
   delete_habit_confirm: 'Вы уверены, что хотите удалить "{{name}}"?',
+  reset_habit_title: "Сбросить привычку",
+  reset_habit_confirm: 'Весь прогресс и серия для "{{name}}" будут удалены. Продолжить?',
+  reset_habit_done: "Привычка успешно сброшена.",
+  duplicate_habit_title: "Дублировать привычку",
+  duplicate_habit_confirm: 'Создать копию "{{name}}"?',
+  duplicate_habit_done: "Привычка продублирована.",
 
   // ── Home extended ─────────────────────────────────────
   // HeaderCard
@@ -924,6 +932,8 @@ export default {
   mood_awful: "Ужасно",
   mood_today_log: "Отметки за сегодня",
   mood_this_week: "На этой неделе",
+  mood_history_title: "Последние 30 дней",
+  mood_history_empty: "Нет данных о настроении. Начните вести записи, чтобы увидеть историю!",
   mood_stat_entries: "Записи",
   mood_stat_avg: "Среднее",
   mood_stat_top: "Лучшее",
@@ -1050,6 +1060,9 @@ export default {
   stats_heatmap_less: "Меньше",
   stats_heatmap_more: "Больше",
   stats_month_short: ["Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"],
+  stats_dow_title: "Лучший день недели",
+  stats_dow_subtitle: "Всего выполнений по дням",
+  stats_dow_labels: ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"],
   stats_view: "Посмотреть статистику",
 
   // ── Share ─────────────────────────────────────────────

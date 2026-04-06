@@ -302,6 +302,7 @@ export default function HabitSetup() {
 
         await addHabit({
           name: habit,
+          ...(habitData?.nameKey ? { nameKey: habitData.nameKey } : {}),
           emoji: emoji || "⭐",
           tools: tools ? JSON.parse(tools) : [],
           params: { ...autoParams, ...values, ...scheduleData, ...reminderData },

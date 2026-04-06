@@ -125,7 +125,7 @@ async function saveHabitNote(habitKey, note) {
 // ─────────────────────────────────────────────────────────────
 export default function HabitDetails() {
   const { habitName } = useLocalSearchParams();
-  const { habits, updateHabit, removeHabit, uncompleteHabit } = useHabits();
+  const { habits, addHabit, updateHabit, removeHabit, uncompleteHabit } = useHabits();
   const { t } = useLanguage();
   const { bold, semi } = useFontFamily();
   const [editingParam, setEditingParam] = useState(null);
@@ -160,6 +160,61 @@ export default function HabitDetails() {
               await removeHabit(habit.id ?? habit.name);
             }
             router.back();
+          },
+        },
+      ],
+    );
+  };
+
+  const handleReset = () => {
+    const displayName = habitDef?.nameKey ? t(habitDef.nameKey) : habitName;
+    Alert.alert(
+      t("reset_habit_title"),
+      t("reset_habit_confirm", { name: displayName }),
+      [
+        { text: t("cancel"), style: "cancel" },
+        {
+          text: t("reset_habit_title"),
+          style: "destructive",
+          onPress: async () => {
+            const habit = habits.find((h) => h.name === habitName);
+            if (!habit) return;
+            const logKey = `habit_log_${habit.id ?? habit.name}`;
+            await AsyncStorage.removeItem(logKey);
+            await updateHabit(habit.id ?? habit.name, {
+              streak: 0,
+              daysLeft: habitDef?.duration ?? 30,
+              lastCompletedDate: null,
+            });
+            Alert.alert("", t("reset_habit_done"));
+          },
+        },
+      ],
+    );
+  };
+
+  const handleDuplicate = () => {
+    const displayName = habitDef?.nameKey ? t(habitDef.nameKey) : habitName;
+    Alert.alert(
+      t("duplicate_habit_title"),
+      t("duplicate_habit_confirm", { name: displayName }),
+      [
+        { text: t("cancel"), style: "cancel" },
+        {
+          text: t("duplicate_habit_title"),
+          onPress: async () => {
+            const habit = habits.find((h) => h.name === habitName);
+            if (!habit) return;
+            const copy = {
+              ...habit,
+              id: `${habit.id ?? habit.name}_copy_${Date.now()}`,
+              name: `${habit.name} (2)`,
+              streak: 0,
+              daysLeft: habitDef?.duration ?? 30,
+              lastCompletedDate: null,
+            };
+            await addHabit(copy);
+            Alert.alert("", t("duplicate_habit_done"));
           },
         },
       ],
@@ -408,20 +463,38 @@ export default function HabitDetails() {
                           keyboardType={p.keyboardType || "default"}
                           autoFocus
                           onBlur={async () => {
-                            if (editingValue.trim()) {
+                            const val = editingValue.trim();
+                            if (val) {
+                              if (p.keyboardType === "numeric") {
+                                const n = parseFloat(val);
+                                if (isNaN(n) || n <= 0 || n > 99999) {
+                                  Alert.alert(t("error"), t("param_invalid_value"));
+                                  setEditingParam(null);
+                                  return;
+                                }
+                              }
                               await updateHabit(
                                 savedHabit.id ?? habitName,
-                                { params: { ...savedParams, [p.key]: editingValue.trim() } }
+                                { params: { ...savedParams, [p.key]: val } }
                               );
                             }
                             setEditingParam(null);
                           }}
                           returnKeyType="done"
                           onSubmitEditing={async () => {
-                            if (editingValue.trim()) {
+                            const val = editingValue.trim();
+                            if (val) {
+                              if (p.keyboardType === "numeric") {
+                                const n = parseFloat(val);
+                                if (isNaN(n) || n <= 0 || n > 99999) {
+                                  Alert.alert(t("error"), t("param_invalid_value"));
+                                  setEditingParam(null);
+                                  return;
+                                }
+                              }
                               await updateHabit(
                                 savedHabit.id ?? habitName,
-                                { params: { ...savedParams, [p.key]: editingValue.trim() } }
+                                { params: { ...savedParams, [p.key]: val } }
                               );
                             }
                             setEditingParam(null);
@@ -631,6 +704,24 @@ export default function HabitDetails() {
         </TouchableOpacity>
 
         <TouchableOpacity
+          style={styles.resetHabitBtn}
+          onPress={handleReset}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="refresh-outline" size={18} color="#F59E0B" />
+          <Text style={styles.resetHabitTxt}>{t("reset_habit_title")}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.duplicateHabitBtn}
+          onPress={handleDuplicate}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="copy-outline" size={18} color="#7C3AED" />
+          <Text style={styles.duplicateHabitTxt}>{t("duplicate_habit_title")}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={styles.deleteHabitBtn}
           onPress={handleDelete}
           activeOpacity={0.8}
@@ -809,6 +900,42 @@ const styles = StyleSheet.create({
     backgroundColor: "#F5F3FF",
   },
   shareHabitTxt: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#7C3AED",
+  },
+  resetHabitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    width: "100%",
+    paddingVertical: 16,
+    marginTop: 8,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "#FDE68A",
+    backgroundColor: "#FFFBEB",
+  },
+  resetHabitTxt: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#D97706",
+  },
+  duplicateHabitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    width: "100%",
+    paddingVertical: 16,
+    marginTop: 8,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    backgroundColor: "#F5F3FF",
+  },
+  duplicateHabitTxt: {
     fontSize: 15,
     fontWeight: "700",
     color: "#7C3AED",

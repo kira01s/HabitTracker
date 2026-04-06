@@ -2,6 +2,8 @@ export default {
   // ── General ──────────────────────────────────────────
   ok: "OK",
   cancel: "Anulează",
+  error: "Eroare",
+  param_invalid_value: "Introduceți un număr valid între 1 și 99.999.",
   save: "Salvează",
   delete: "Șterge",
   edit: "Editează",
@@ -94,6 +96,12 @@ export default {
   add_first_habit: "＋  Adaugă primul tău habit",
   delete_habit_title: "Șterge habit",
   delete_habit_confirm: 'Ești sigur că vrei să ștergi "{{name}}"?',
+  reset_habit_title: "Resetează habit",
+  reset_habit_confirm: 'Se vor șterge tot progresul și seria pentru "{{name}}". Continui?',
+  reset_habit_done: "Habit resetat cu succes.",
+  duplicate_habit_title: "Duplică habit",
+  duplicate_habit_confirm: 'Creezi o copie a lui "{{name}}"?',
+  duplicate_habit_done: "Habit duplicat.",
 
   // ── Home extended ─────────────────────────────────────
   // HeaderCard
@@ -922,6 +930,8 @@ export default {
   mood_awful: "Groaznic",
   mood_today_log: "Jurnalul de azi",
   mood_this_week: "Săptămâna aceasta",
+  mood_history_title: "Ultimele 30 de zile",
+  mood_history_empty: "Nu există date despre stare. Începe să înregistrezi pentru a vedea istoricul!",
   mood_stat_entries: "Intrări",
   mood_stat_avg: "Med.",
   mood_stat_top: "Top",
@@ -1048,6 +1058,9 @@ export default {
   stats_heatmap_less: "Mai puțin",
   stats_heatmap_more: "Mai mult",
   stats_month_short: ["Ian","Feb","Mar","Apr","Mai","Iun","Iul","Aug","Sep","Oct","Nov","Dec"],
+  stats_dow_title: "Cea mai bună zi a săptămânii",
+  stats_dow_subtitle: "Total completări pe zile",
+  stats_dow_labels: ["Dum","Lun","Mar","Mie","Joi","Vin","Sâm"],
   stats_view: "Vezi Statisticile",
 
   // ── Share ─────────────────────────────────────────────

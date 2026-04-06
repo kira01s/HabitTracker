@@ -2,6 +2,8 @@ export default {
   // ── General ──────────────────────────────────────────
   ok: "OK",
   cancel: "Cancel",
+  error: "Error",
+  param_invalid_value: "Please enter a valid number between 1 and 99,999.",
   save: "Save",
   delete: "Delete",
   edit: "Edit",
@@ -97,6 +99,12 @@ export default {
   add_first_habit: "＋  Add your first habit",
   delete_habit_title: "Delete habit",
   delete_habit_confirm: 'Are you sure you want to delete "{{name}}"?',
+  reset_habit_title: "Reset habit",
+  reset_habit_confirm: 'This will clear all progress and streak for "{{name}}". Continue?',
+  reset_habit_done: "Habit reset successfully.",
+  duplicate_habit_title: "Duplicate habit",
+  duplicate_habit_confirm: 'Create a copy of "{{name}}"?',
+  duplicate_habit_done: "Habit duplicated.",
   // HeaderCard
   home_greeting: "Hi, {{name}} 👋",
   home_no_habits_yet: "No habits yet",
@@ -904,6 +912,8 @@ export default {
   mood_awful: "Awful",
   mood_today_log: "Today's log",
   mood_this_week: "This week",
+  mood_history_title: "Last 30 Days",
+  mood_history_empty: "No mood data yet. Start logging to see your history!",
   mood_stat_entries: "Entries",
   mood_stat_avg: "Avg",
   mood_stat_top: "Top",
@@ -1049,6 +1059,9 @@ export default {
   stats_heatmap_less: "Less",
   stats_heatmap_more: "More",
   stats_month_short: ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
+  stats_dow_title: "Best Day of Week",
+  stats_dow_subtitle: "Total completions by weekday",
+  stats_dow_labels: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],
   stats_view: "View Statistics",
 
   // ── Share ─────────────────────────────────────────────

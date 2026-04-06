@@ -1787,9 +1787,36 @@ const sched = StyleSheet.create({
 function HabitCard({ habit, index, onComplete, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
-  const { bold, semi } = useFontFamily();
+  const { bold } = useFontFamily();
   const completed = habit.lastCompletedDate === TODAY;
   const { scale, pulse } = usePulse(0.88);
+
+  const [monthCount, setMonthCount] = useState(0);
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+
+  useFocusEffect(
+    useCallback(() => {
+      (async () => {
+        try {
+          const key = `habit_log_${habit.id ?? habit.name}`;
+          const raw = await AsyncStorage.getItem(key);
+          const log = raw ? JSON.parse(raw) : [];
+          const count = log.filter((d) => {
+            const date = new Date(d);
+            return (
+              date.getMonth() === now.getMonth() &&
+              date.getFullYear() === now.getFullYear()
+            );
+          }).length;
+          setMonthCount(count);
+        } catch (_) {}
+      })();
+    }, [habit.id, habit.name, habit.lastCompletedDate])
+  );
+
+  const progressPct = Math.min((monthCount / daysInMonth) * 100, 100);
+
   return (
     <TouchableOpacity
       activeOpacity={0.8}
@@ -1811,6 +1838,13 @@ function HabitCard({ habit, index, onComplete, onEdit }) {
               : t("home_start_streak")}
           </Text>
           <ScheduleTag habit={habit} />
+          {/* Monthly progress bar */}
+          <View style={{ height: 3, backgroundColor: "#EDE9FE", borderRadius: 2, marginTop: 6 }}>
+            <View style={{ height: 3, width: `${progressPct}%`, backgroundColor: "#7C3AED", borderRadius: 2 }} />
+          </View>
+          <Text style={{ fontSize: 10, color: "#9CA3AF", marginTop: 2 }}>
+            {monthCount}/{daysInMonth} {t("stats_days")}
+          </Text>
         </View>
         <View style={{ alignItems: "center", gap: 6 }}>
           <XpBadge amount={10} done={completed} />

@@ -90,6 +90,17 @@ function getBestMonth(monthlyData) {
   return best;
 }
 
+// ── Completions by day of week (0=Sun … 6=Sat) ─────────────────
+function getDayOfWeekData(calendarLog) {
+  const counts = Array(7).fill(0);
+  for (const [dateStr, data] of Object.entries(calendarLog)) {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) continue;
+    counts[d.getDay()] += data.done ?? 0;
+  }
+  return counts;
+}
+
 // ═══════════════════════════════════════════════════════════════
 export default function Stats() {
   const { habits }    = useHabits();
@@ -99,6 +110,7 @@ export default function Stats() {
   const [monthlyData,    setMonthlyData]    = useState(Array(12).fill(null));
   const [totalDone,      setTotalDone]      = useState(0);
   const [heatmapData,    setHeatmapData]    = useState(Array(90).fill(null));
+  const [dowData,        setDowData]        = useState(Array(7).fill(0));
 
   useFocusEffect(
     useCallback(() => {
@@ -108,6 +120,7 @@ export default function Stats() {
         setMonthlyData(getMonthlyData(log, year));
         setTotalDone(await loadTotalCompletions());
         setHeatmapData(getHeatmapData(log));
+        setDowData(getDayOfWeekData(log));
       })();
     }, [])
   );
@@ -304,6 +317,37 @@ export default function Stats() {
           ))}
           <Text style={styles.legendLabel}>{t("stats_heatmap_more")}</Text>
         </View>
+      </View>
+
+      {/* ── Day-of-Week chart ─────────────────────────── */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{t("stats_dow_title")}</Text>
+        <Text style={styles.cardSub}>{t("stats_dow_subtitle")}</Text>
+        {dowData.every((v) => v === 0) ? (
+          <Text style={styles.empty}>{t("stats_no_data_yet")}</Text>
+        ) : (() => {
+          const dowLabels = t("stats_dow_labels");
+          const maxDow = Math.max(...dowData, 1);
+          return (
+            <View style={{ gap: 6, marginTop: 4 }}>
+              {dowData.map((count, i) => {
+                const pct = count / maxDow;
+                const isBest = count === maxDow && count > 0;
+                return (
+                  <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ width: 30, fontSize: 11, color: isBest ? "#7C3AED" : "#999", fontWeight: isBest ? "700" : "400" }}>
+                      {dowLabels[i]}
+                    </Text>
+                    <View style={{ flex: 1, height: 10, backgroundColor: "#EDE9FE", borderRadius: 5 }}>
+                      <View style={{ height: 10, width: `${pct * 100}%`, backgroundColor: isBest ? "#7C3AED" : "#A78BFA", borderRadius: 5 }} />
+                    </View>
+                    <Text style={{ width: 24, fontSize: 11, color: "#666", textAlign: "right" }}>{count}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })()}
       </View>
 
       <View style={{ height: 32 }} />

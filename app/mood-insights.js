@@ -661,6 +661,43 @@ export default function MoodInsights() {
           <Text style={styles.insightTxt}>{card.text}</Text>
         </LinearGradient>
       ))}
+
+      {/* ── 30-Day Mood History ── */}
+      <Text style={styles.sectionTitle}>{t("mood_history_title")}</Text>
+      <View style={styles.historyCard}>
+        {(() => {
+          const days = [];
+          const today = new Date();
+          for (let i = 29; i >= 0; i--) {
+            const d = new Date(today);
+            d.setDate(d.getDate() - i);
+            const key = d.toISOString().split("T")[0];
+            days.push({ key, day: d.getDate() });
+          }
+          const hasAny = days.some((d) => weekData[d.key]);
+          if (!hasAny) {
+            return <Text style={styles.historyEmpty}>{t("mood_history_empty")}</Text>;
+          }
+          return (
+            <View style={styles.historyGrid}>
+              {days.map(({ key, day }) => {
+                const dayData = weekData[key];
+                const dom = dayData ? getDominantEmoji(dayData.moods) : null;
+                const type = dom ? getEmojiMeta(dom).type : null;
+                const bg = type === "pos" ? "#EDE9FE" : type === "neg" ? "#FCE7F3" : type === "neu" ? "#E0F2FE" : "#F3F4F6";
+                return (
+                  <View key={key} style={[styles.historyCell, { backgroundColor: bg }]}>
+                    {dom
+                      ? <Text style={styles.historyCellEmoji}>{dom}</Text>
+                      : <Text style={styles.historyCellDay}>{day}</Text>
+                    }
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })()}
+      </View>
     </ScrollView>
     </LinearGradient>
   );
@@ -964,5 +1001,40 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#FFFFFF",
     lineHeight: 23,
+  },
+  historyCard: {
+    backgroundColor: "#fff",
+    borderRadius: 20,
+    padding: 16,
+    shadowColor: "#6D28D9",
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  historyGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  historyCell: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  historyCellEmoji: {
+    fontSize: 20,
+  },
+  historyCellDay: {
+    fontSize: 11,
+    color: "#C4B5FD",
+    fontWeight: "600",
+  },
+  historyEmpty: {
+    fontSize: 13,
+    color: "#aaa",
+    textAlign: "center",
+    paddingVertical: 12,
   },
 });
