@@ -280,14 +280,15 @@ export default function HabitDetails() {
   const emoji = habitDef?.emoji || savedHabit?.emoji || "⭐";
   const category = habitDef?.category || "";
   const paramDefs = habitDef?.params || [];
-  const trackerType = habitDef?.trackerType || null;
+  const trackerType = habitDef?.trackerType || savedHabit?.trackerType || null;
+  const habitTools = habitDef?.tools || savedHabit?.tools || [];
 
   const isCompletedToday = savedHabit?.lastCompletedDate === new Date().toDateString();
 
   const streak = savedHabit?.streak || 0;
   const daysLeft = savedHabit?.daysLeft ?? 0;
-  const goalDays = savedHabit?.goalDays || 30;
   const savedParams = savedHabit?.params || {};
+  const goalDays = savedHabit?.goalDays || parseInt(savedParams?.days || "0") || 30;
 
   const daysCompleted = goalDays - daysLeft;
 
@@ -690,7 +691,7 @@ export default function HabitDetails() {
           <SimpleTracker habit={savedHabit} />
         )}
 
-        {savedHabit && habitDef?.toolLink === "/tools/calorieCalculator" && (
+        {savedHabit && (habitDef?.toolLink === "/tools/calorieCalculator" || habitTools.includes("calorieCalculator")) && (
           <InlineCalorieCalculator habitName={habitName} />
         )}
 
@@ -710,15 +711,6 @@ export default function HabitDetails() {
         >
           <Ionicons name="refresh-outline" size={18} color="#F59E0B" />
           <Text style={styles.resetHabitTxt}>{t("reset_habit_title")}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.duplicateHabitBtn}
-          onPress={handleDuplicate}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="copy-outline" size={18} color="#7C3AED" />
-          <Text style={styles.duplicateHabitTxt}>{t("duplicate_habit_title")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity

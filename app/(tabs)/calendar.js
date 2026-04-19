@@ -14,6 +14,7 @@ import {
 
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
+import { useHabits } from "../../context/HabitContext";
 import { useFontFamily } from "../../constants/fonts";
 import { getMoodInfo, getPhaseAdvice } from "../../utils/cycleCalculations";
 
@@ -57,6 +58,7 @@ export default function Calendar() {
   const { t } = useLanguage();
   const { isDark, theme } = useTheme();
   const { bold, semi } = useFontFamily();
+  const { habits } = useHabits();
   const MONTH_NAMES = t("months");
   const DAY_LABELS = t("cal_day_labels");
   const [calendarLog, setCalendarLog] = useState({});
@@ -90,7 +92,9 @@ export default function Calendar() {
     }, []),
   );
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const _now = new Date();
+  const todayStr = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, "0")}-${String(_now.getDate()).padStart(2, "0")}`;
+  const toLocalISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const year = displayDate.getFullYear();
   const month = displayDate.getMonth();
 
@@ -105,11 +109,22 @@ export default function Calendar() {
 
   const getDayStatus = (day) => {
     const d = new Date(year, month, day);
-    const key = d.toISOString().split("T")[0];
+    const key = toLocalISO(d);
     const isFuture = d > new Date() && key !== todayStr;
     if (isFuture) return "future";
+
+    // For today: calculate live from habits context (always up-to-date)
+    if (key === todayStr && habits.length > 0) {
+      const today = new Date().toDateString();
+      const done = habits.filter(h => !h.paused && h.lastCompletedDate === today).length;
+      const total = habits.filter(h => !h.paused).length;
+      if (total === 0) return "future";
+      if (done >= total) return "done";
+      if (done > 0) return "partial";
+      return "empty";
+    }
+
     const entry = calendarLog[key];
-    // No entry at all = no data recorded = show neutral, not skipped
     if (!entry || entry.total === 0) return "future";
     if (entry.done >= entry.total) return "done";
     if (entry.done > 0) return "partial";
@@ -136,7 +151,8 @@ export default function Calendar() {
           text: t("cycle_confirm"),
           style: "default",
           onPress: async () => {
-            const iso = new Date().toISOString().split("T")[0];
+            const now = new Date();
+            const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
             await AsyncStorage.setItem("cycleData", JSON.stringify({ date: iso }));
             setCycleStartDate(iso);
           },
@@ -183,11 +199,15 @@ export default function Calendar() {
   const nextMonth = () => setDisplayDate(new Date(year, month + 1, 1));
   const handleDayPress = (day) => setSelectedDay((prev) => (prev === day ? null : day));
 
-  const selectedKey = selectedDay ? new Date(year, month, selectedDay).toISOString().split("T")[0] : null;
+  const selectedKey = selectedDay ? toLocalISO(new Date(year, month, selectedDay)) : null;
   const selectedEntry = selectedKey ? calendarLog[selectedKey] : null;
   const selectedCycleInfo = selectedDay
     ? getCycleDayInfo(new Date(year, month, selectedDay), cycleStartDate, menstrualDays)
     : null;
+
+  const today = new Date();
+  const isCurrentMonth = year === today.getFullYear() && month === today.getMonth();
+  const daysElapsed = isCurrentMonth ? today.getDate() : daysInMonth;
 
   let allDone = 0, partial = 0, missed = 0;
   for (let d = 1; d <= daysInMonth; d++) {
@@ -196,8 +216,7 @@ export default function Calendar() {
     else if (s === "partial") partial++;
     else if (s === "empty") missed++;
   }
-  const totalTracked = allDone + partial + missed || 1;
-  const completionRate = Math.round((allDone / totalTracked) * 100);
+  const completionRate = daysElapsed > 0 ? Math.round((allDone / daysElapsed) * 100) : 0;
 
   const cardBg = isDark ? theme.card : "rgba(255,255,255,0.96)";
   const cardShadow = isDark ? theme.cardShadow : "#6D28D9";
@@ -248,7 +267,7 @@ export default function Calendar() {
               }
 
               const status = getDayStatus(day);
-              const dayKey = new Date(year, month, day).toISOString().split("T")[0];
+              const dayKey = toLocalISO(new Date(year, month, day));
               const isToday = dayKey === todayStr;
               const isSel = selectedDay === day;
               const cycleInfo = getCycleDayInfo(new Date(year, month, day), cycleStartDate, menstrualDays);
@@ -366,7 +385,7 @@ export default function Calendar() {
             </View>
 
             {/* Phase advice */}
-            <Text style={[styles.cycleAdvice, { color: theme.textSub }]}>{getPhaseAdvice(todayCycleInfo.phase)}</Text>
+            <Text style={[styles.cycleAdvice, { color: theme.textSub }]}>{t(getPhaseAdvice(todayCycleInfo.phase))}</Text>
 
             <View style={styles.cycleDivider} />
 
@@ -428,7 +447,7 @@ export default function Calendar() {
                   </View>
                 </View>
                 <Text style={[styles.detailCycleMood, { color: theme.textSub }]}>
-                  {getMoodInfo(selectedCycleInfo.phase).mood}
+                  {t(getMoodInfo(selectedCycleInfo.phase).mood)}
                 </Text>
               </View>
             )}

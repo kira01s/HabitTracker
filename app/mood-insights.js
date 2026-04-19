@@ -2,6 +2,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   Animated,
   Dimensions,
   Easing,
@@ -15,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Circle, Defs, RadialGradient, Stop, Svg } from "react-native-svg";
 import { useAuth } from "../context/authcontext";
 import { useLanguage } from "../context/LanguageContext";
+import { usePremium } from "../context/PremiumContext";
 import {
   getMoods,
   getTodayMoods,
@@ -375,6 +377,7 @@ export default function MoodInsights() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { t, language } = useLanguage();
+  const { isPremium } = usePremium();
   const [todayEntries, setTodayEntries] = useState([]);
   const [weekData, setWeekData] = useState({});
 
@@ -428,7 +431,11 @@ export default function MoodInsights() {
   );
 
   const handleEmoji = async (item) => {
-    await saveMood(item.emoji, item.score, user?.uid);
+    const saved = await saveMood(item.emoji, item.score, user?.uid, isPremium);
+    if (saved === false) {
+      Alert.alert(t("mood_limit_title"), t("mood_limit_msg"));
+      return;
+    }
     load();
   };
 
@@ -582,19 +589,26 @@ export default function MoodInsights() {
       {/* ── Today's Log ── */}
       {todayEntries.length > 0 && (
         <>
-          <Text style={styles.sectionTitle}>{t("mood_today_log")}</Text>
-          <View style={styles.logCard}>
+          <View style={styles.logHeaderRow}>
+            <Text style={styles.sectionTitle}>{t("mood_today_log")}</Text>
+            <Text style={styles.logCount}>{todayEntries.length} {todayEntries.length === 1 ? t("mood_stat_entries").toLowerCase().replace(/s$/, "") : t("mood_stat_entries").toLowerCase()}</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.logStrip}
+          >
             {[...todayEntries].reverse().map((entry, i) => {
               const d = new Date(entry.timestamp);
               const timeStr = d.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
               return (
-                <View key={i} style={[styles.logRow, i < todayEntries.length - 1 && styles.logRowBorder]}>
-                  <Text style={styles.logEmoji}>{entry.emoji}</Text>
-                  <Text style={styles.logTime}>{timeStr}</Text>
+                <View key={i} style={styles.logChip}>
+                  <Text style={styles.logChipEmoji}>{entry.emoji}</Text>
+                  <Text style={styles.logChipTime}>{timeStr}</Text>
                 </View>
               );
             })}
-          </View>
+          </ScrollView>
         </>
       )}
 
@@ -663,37 +677,107 @@ export default function MoodInsights() {
       ))}
 
       {/* ── 30-Day Mood History ── */}
-      <Text style={styles.sectionTitle}>{t("mood_history_title")}</Text>
+      <View style={styles.historyTitleRow}>
+        <View style={styles.historyTitleAccent} />
+        <Text style={styles.historyTitleTxt}>{t("mood_history_title")}</Text>
+      </View>
       <View style={styles.historyCard}>
         {(() => {
-          const days = [];
           const today = new Date();
+          const toLocalKey = (d) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+          const days = [];
           for (let i = 29; i >= 0; i--) {
             const d = new Date(today);
             d.setDate(d.getDate() - i);
-            const key = d.toISOString().split("T")[0];
-            days.push({ key, day: d.getDate() });
+            days.push({ key: toLocalKey(d), date: d });
           }
+
           const hasAny = days.some((d) => weekData[d.key]);
           if (!hasAny) {
             return <Text style={styles.historyEmpty}>{t("mood_history_empty")}</Text>;
           }
+
+          // Align first day to correct weekday column (Mon=0)
+          const firstDow = days[0].date.getDay();
+          const offset = firstDow === 0 ? 6 : firstDow - 1;
+          const cells = [...Array(offset).fill(null), ...days];
+          // Pad last row to 7
+          while (cells.length % 7 !== 0) cells.push(null);
+          const weeks = [];
+          for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+
           return (
-            <View style={styles.historyGrid}>
-              {days.map(({ key, day }) => {
-                const dayData = weekData[key];
-                const dom = dayData ? getDominantEmoji(dayData.moods) : null;
-                const type = dom ? getEmojiMeta(dom).type : null;
-                const bg = type === "pos" ? "#EDE9FE" : type === "neg" ? "#FCE7F3" : type === "neu" ? "#E0F2FE" : "#F3F4F6";
+            <View style={{ gap: 6 }}>
+              {/* Day labels */}
+              <View style={styles.historyDayLabels}>
+                {["M","T","W","T","F","S","S"].map((l, i) => (
+                  <Text key={i} style={styles.historyDayLabel}>{l}</Text>
+                ))}
+              </View>
+
+              {weeks.map((week, wi) => {
+                // Show month label when a new month starts in this row
+                const firstReal = week.find((c) => c !== null);
+                const hasNewMonth = week.some((c) => c && c.date.getDate() === 1);
+                const monthLabel = (hasNewMonth || (wi === 0 && firstReal))
+                  ? firstReal?.date.toLocaleDateString(language, { month: "long" })
+                  : null;
+
                 return (
-                  <View key={key} style={[styles.historyCell, { backgroundColor: bg }]}>
-                    {dom
-                      ? <Text style={styles.historyCellEmoji}>{dom}</Text>
-                      : <Text style={styles.historyCellDay}>{day}</Text>
-                    }
+                  <View key={wi}>
+                    {monthLabel && (
+                      <Text style={styles.historyMonthLabel}>{monthLabel}</Text>
+                    )}
+                    <View style={styles.historyWeekRow}>
+                      {week.map((cell, ci) => {
+                        if (!cell) return <View key={`e-${wi}-${ci}`} style={styles.historyCell} />;
+                        const { key, date } = cell;
+                        const dayData = weekData[key];
+                        const dom = dayData ? getDominantEmoji(dayData.moods) : null;
+                        const type = dom ? getEmojiMeta(dom).type : null;
+                        const isToday = key === toLocalKey(today);
+
+                        const bg = !dom
+                          ? "rgba(180,160,220,0.10)"
+                          : type === "pos" ? "rgba(167,139,250,0.28)"
+                          : type === "neg" ? "rgba(244,114,182,0.25)"
+                          : "rgba(96,165,250,0.22)";
+
+                        return (
+                          <View
+                            key={key}
+                            style={[
+                              styles.historyCell,
+                              { backgroundColor: bg },
+                              isToday && styles.historyCellToday,
+                            ]}
+                          >
+                            <Text style={styles.historyCellDay}>{date.getDate()}</Text>
+                            {dom && <Text style={styles.historyCellEmoji}>{dom}</Text>}
+                          </View>
+                        );
+                      })}
+                    </View>
                   </View>
                 );
               })}
+
+              {/* Legend */}
+              <View style={styles.historyLegend}>
+                {[
+                  { color: "rgba(167,139,250,0.35)", label: t("mood_legend_pos") },
+                  { color: "rgba(96,165,250,0.30)", label: t("mood_legend_neu") },
+                  { color: "rgba(244,114,182,0.30)", label: t("mood_legend_neg") },
+                  { color: "rgba(180,160,220,0.12)", label: t("mood_legend_empty") },
+                ].map(({ color, label }) => (
+                  <View key={label} style={styles.historyLegendItem}>
+                    <View style={[styles.historyLegendDot, { backgroundColor: color }]} />
+                    <Text style={styles.historyLegendTxt}>{label}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
           );
         })()}
@@ -854,6 +938,27 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
 
+  // ── 30-day history title
+  historyTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 2,
+  },
+  historyTitleAccent: {
+    width: 4,
+    height: 20,
+    borderRadius: 2,
+    backgroundColor: "#7C3AED",
+  },
+  historyTitleTxt: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#7C3AED",
+    letterSpacing: 0.2,
+    textTransform: "uppercase",
+  },
+
   // ── Emoji grid
   emojiGrid: {
     flexDirection: "row",
@@ -907,33 +1012,41 @@ const styles = StyleSheet.create({
   },
   badgeTxt: { fontSize: 8, fontWeight: "800", color: "#FFF" },
 
-  // ── Week strip
-  logCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 22,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    shadowColor: "#9333EA",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 14,
-    elevation: 5,
-  },
-  logRow: {
+  // ── Today's log strip
+  logHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 10,
-    gap: 12,
+    justifyContent: "space-between",
   },
-  logRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: "#F3E8FF",
-  },
-  logEmoji: { fontSize: 26 },
-  logTime: {
-    fontSize: 15,
-    color: "#6B21A8",
+  logCount: {
+    fontSize: 12,
     fontWeight: "600",
+    color: "#B09AD8",
+  },
+  logStrip: {
+    flexDirection: "row",
+    gap: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  logChip: {
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    gap: 3,
+    shadowColor: "#9333EA",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  logChipEmoji: { fontSize: 22 },
+  logChipTime: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#9878B8",
   },
   weekCard: {
     flexDirection: "row",
@@ -1011,25 +1124,76 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 2,
   },
-  historyGrid: {
+  historyDayLabels: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
+    justifyContent: "space-between",
+    marginBottom: 2,
+  },
+  historyDayLabel: {
+    width: 36,
+    textAlign: "center",
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#A78BFA",
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  historyWeekRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  historyMonthLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#7C3AED",
+    marginBottom: 4,
+    marginTop: 2,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   },
   historyCell: {
     width: 36,
-    height: 36,
-    borderRadius: 8,
+    height: 44,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
+    paddingTop: 2,
+  },
+  historyCellToday: {
+    borderWidth: 2,
+    borderColor: "#7C3AED",
   },
   historyCellEmoji: {
-    fontSize: 20,
+    fontSize: 16,
+    lineHeight: 18,
   },
   historyCellDay: {
-    fontSize: 11,
-    color: "#C4B5FD",
-    fontWeight: "600",
+    fontSize: 10,
+    color: "rgba(180,160,220,0.6)",
+    fontWeight: "700",
+    lineHeight: 12,
+  },
+  historyLegend: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 8,
+    justifyContent: "center",
+  },
+  historyLegendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  historyLegendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 3,
+  },
+  historyLegendTxt: {
+    fontSize: 10,
+    color: "#9CA3AF",
+    fontWeight: "500",
   },
   historyEmpty: {
     fontSize: 13,

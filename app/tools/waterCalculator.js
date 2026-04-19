@@ -54,7 +54,7 @@ export default function WaterCalculator() {
       await AsyncStorage.setItem("waterGoal", liveResult.toString());
       await AsyncStorage.setItem("userWeightKg", wKg.toString());
     } catch (_) {}
-    setTimeout(() => router.back(), 1500);
+    // Stay on screen so user sees the confirmation
   };
 
   const weightLabel = unit === "lbs" ? t("weight_lbs") : t("weight_kg");

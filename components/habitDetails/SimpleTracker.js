@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 import { useHabits } from "../../context/HabitContext";
@@ -14,11 +14,12 @@ export function SimpleTracker({ habit }) {
   const [status, setStatus] = useState(null);
   const storageKey = `dailySimple_${habit.name}`;
 
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, []),
-  );
+  useFocusEffect(useCallback(() => { loadData(); }, []));
+
+  // Sync when home screen marks the habit done
+  useEffect(() => {
+    if (habit.lastCompletedDate === TODAY) setStatus("done");
+  }, [habit.lastCompletedDate]);
 
   const loadData = async () => {
     try {

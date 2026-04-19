@@ -149,7 +149,7 @@ export default function CalorieCalculator() {
         JSON.stringify({ maintenance, loss, gain, bmi, macros, savedAt: new Date().toISOString() }));
       setHasSaved(true);
     } catch (_) {}
-    router.back();
+    // Stay on screen so user sees confirmation
   };
 
   const getBmiStatus = (v) => {
@@ -330,7 +330,7 @@ export default function CalorieCalculator() {
               return (
                 <View style={[s.resultCard, { borderLeftColor: mood.color }]}>
                   <Text style={s.resultLabel}>{mood.emoji} {t("cal_cycle_phase_label", { phase: cyclePhase })}</Text>
-                  <Text style={s.resultSub}>{getPhaseAdvice(cyclePhase)}</Text>
+                  <Text style={s.resultSub}>{t(getPhaseAdvice(cyclePhase))}</Text>
                   <Text style={[s.resultAdj, { color: adjustment > 0 ? "#D97706" : "#10B981" }]}>
                     {adjustment > 0 ? t("cal_kcal_adjusted", { n: adjustment }) : t("cal_no_kcal_adj")}
                   </Text>
@@ -430,14 +430,16 @@ export default function CalorieCalculator() {
               <Text style={s.formulaTxt}>{t("cal_formula_text")}</Text>
             </View>
 
-            {fromHabit && (
-              <TouchableOpacity style={s.saveBtn} onPress={saveAndReturn}>
-                <Ionicons name="checkmark-circle" size={20} color="white" />
-                <Text style={s.saveBtnTxt}>
-                  {t("cal_save_return_habit").replace("{{habit}}", fromHabit)}
-                </Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              style={[s.saveBtn, hasSaved && { backgroundColor: "#059669" }]}
+              onPress={saveAndReturn}
+              disabled={hasSaved}
+            >
+              <Ionicons name="checkmark-circle" size={20} color="white" />
+              <Text style={s.saveBtnTxt}>
+                {hasSaved ? t("cal_saved_banner") : (fromHabit ? t("cal_save_return_habit").replace("{{habit}}", fromHabit) : t("save"))}
+              </Text>
+            </TouchableOpacity>
           </View>
         )}
 

@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 
 const TODAY = new Date().toDateString();
+// Module-level flag prevents double +10 if component remounts in same JS session
+let _dailyCheckinDone = false;
 
 const LEVEL_XP = [0, 100, 250, 500, 800, 1200, 1700, 2300, 3000, 4000, 5500];
 const RANKS = [
@@ -45,7 +47,8 @@ export function useGamification() {
         const stored = await AsyncStorage.getItem("userXP");
         let cur = stored ? parseInt(stored) || 0 : 0;
         const last = await AsyncStorage.getItem("lastCheckin");
-        if (last !== TODAY) {
+        if (last !== TODAY && !_dailyCheckinDone) {
+          _dailyCheckinDone = true;
           cur += 10;
           await AsyncStorage.multiSet([
             ["userXP", String(cur)],
@@ -59,12 +62,26 @@ export function useGamification() {
   }, []);
 
   const addXP = async (amount) => {
-    const next = xpRef.current + amount;
+    // Always read fresh from storage to avoid stale ref
+    const stored = await AsyncStorage.getItem("userXP").catch(() => null);
+    const current = stored ? parseInt(stored) || 0 : xpRef.current;
+    const next = current + amount;
     xpRef.current = next;
     setXp(next);
-    AsyncStorage.setItem("userXP", String(next)).catch(() => {});
+    await AsyncStorage.setItem("userXP", String(next)).catch(() => {});
     return next;
   };
 
-  return { xp, ...getLevelInfo(xp), addXP };
+  const removeXP = async (amount) => {
+    // Always read fresh from storage to avoid stale ref
+    const stored = await AsyncStorage.getItem("userXP").catch(() => null);
+    const current = stored ? parseInt(stored) || 0 : xpRef.current;
+    const next = Math.max(0, current - amount);
+    xpRef.current = next;
+    setXp(next);
+    await AsyncStorage.setItem("userXP", String(next)).catch(() => {});
+    return next;
+  };
+
+  return { xp, ...getLevelInfo(xp), addXP, removeXP };
 }

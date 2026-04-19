@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  Dimensions,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -24,6 +25,7 @@ import {
   View,
 } from "react-native";
 import { SvgXml } from "react-native-svg";
+import ConfettiCannon from "react-native-confetti-cannon";
 
 import * as Haptics from "expo-haptics";
 import { getTodayMoods, saveMood } from "../../utils/moodStorage";
@@ -32,6 +34,7 @@ import { useAuth } from "../../context/authcontext";
 import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
+import { usePremium } from "../../context/PremiumContext";
 import { getLevelInfo, useGamification } from "../../components/home/useGamification";
 import { useMood } from "../../components/home/useMood";
 import { getWeekDates, useWeeklyChallenge } from "../../components/home/useWeeklyChallenge";
@@ -95,6 +98,14 @@ const MOODS = ["😫", "😔", "😐", "😊", "🤩"];
 const MOOD_COLORS = ["#FDA4AF", "#FCD34D", "#93C5FD", "#86EFAC", "#C4B5FD"];
 
 // ─── Helpers ─────────────────────────────────────────────────
+function getISOWeek(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+  const yearStart = new Date(d.getFullYear(), 0, 1);
+  return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+}
+
 function getHabitDisplayName(habit, t) {
   const def = ALL_HABITS.find((a) => a.name === habit.name);
   return def?.nameKey ? t(def.nameKey) : habit.name;
@@ -149,6 +160,7 @@ function HeaderCard({
   xpProgress,
   xpToNext,
   streak,
+  freezeCount,
   onAddHabit,
   onPressRank,
 }) {
@@ -213,6 +225,12 @@ function HeaderCard({
             <Text style={hd.stat}>⭐ {xp} XP</Text>
             <Text style={hd.sep}>·</Text>
             <Text style={hd.stat}>Lv.{level}</Text>
+            {freezeCount > 0 && (
+              <>
+                <Text style={hd.sep}>·</Text>
+                <Text style={hd.stat}>🛡️ {freezeCount}</Text>
+              </>
+            )}
           </View>
         </View>
       </View>
@@ -354,9 +372,10 @@ const hd = StyleSheet.create({
 });
 
 // ─── MoodPicker ──────────────────────────────────────────────
-function MoodPicker({ mood, onSelectMood, userName, moodCount }) {
+function MoodPicker({ mood, onSelectMood, userName, moodCount, todayEmojis = [], isPremiumUser }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
+  const limitReached = !isPremiumUser && moodCount >= 5;
   const MOOD_LABELS_T = [
     t("home_mood_awful"),
     t("home_mood_bad"),
@@ -389,42 +408,52 @@ function MoodPicker({ mood, onSelectMood, userName, moodCount }) {
         </Text>
       </View>
 
-      <View style={md.row}>
-        {MOODS.map((emoji, i) => {
-          const selected = mood === i + 1;
-          const color = MOOD_COLORS[i];
-          return (
-            <TouchableOpacity
-              key={i}
-              style={[
-                md.btn,
-                selected && {
-                  backgroundColor: color + "33",
-                  borderColor: color,
-                  borderWidth: 2,
-                },
-              ]}
-              onPress={() => onSelectMood(i + 1)}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[md.emoji, selected && { transform: [{ scale: 1.2 }] }]}
+      {limitReached ? (
+        <View style={{ alignItems: "center", paddingVertical: 8 }}>
+          <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", justifyContent: "center" }}>
+            {todayEmojis.map((e, i) => (
+              <Text key={i} style={{ fontSize: 26 }}>{e}</Text>
+            ))}
+          </View>
+        </View>
+      ) : (
+        <View style={md.row}>
+          {MOODS.map((emoji, i) => {
+            const selected = mood === i + 1;
+            const color = MOOD_COLORS[i];
+            return (
+              <TouchableOpacity
+                key={i}
+                style={[
+                  md.btn,
+                  selected && {
+                    backgroundColor: color + "33",
+                    borderColor: color,
+                    borderWidth: 2,
+                  },
+                ]}
+                onPress={() => onSelectMood(i + 1)}
+                activeOpacity={0.7}
               >
-                {emoji}
-              </Text>
-              {selected && (
                 <Text
-                  style={[md.label, { color: i === 1 ? "#92400E" : "#5B21B6" }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
+                  style={[md.emoji, selected && { transform: [{ scale: 1.2 }] }]}
                 >
-                  {MOOD_LABELS_T[i]}
+                  {emoji}
                 </Text>
-              )}
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+                {selected && (
+                  <Text
+                    style={[md.label, { color: i === 1 ? "#92400E" : "#5B21B6" }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {MOOD_LABELS_T[i]}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
       {/* INSIGHTS LINK */}
       <TouchableOpacity onPress={() => router.push("/mood-insights")}>
@@ -499,6 +528,7 @@ function CyclePhaseCard() {
   const [phase, setPhase] = useState(null);
   const [calories, setCalories] = useState(null); // { maintenance, loss, gain }
   const [adjustment, setAdjustment] = useState(0);
+  const [showCal, setShowCal] = useState(true);
 
   useFocusEffect(
     useCallback(() => {
@@ -516,15 +546,23 @@ function CyclePhaseCard() {
             const { maintenance, loss, gain } = JSON.parse(goalRaw);
             if (maintenance) setCalories({ maintenance, loss, gain });
           }
+          const calPref = await AsyncStorage.getItem("cycleCalVisible");
+          if (calPref !== null) setShowCal(calPref === "true");
         } catch (_) {}
       })();
     }, []),
   );
 
+  const toggleShowCal = async () => {
+    const next = !showCal;
+    setShowCal(next);
+    await AsyncStorage.setItem("cycleCalVisible", String(next)).catch(() => {});
+  };
+
   if (!phase) return null;
 
   const mood = getMoodInfo(phase);
-  const advice = getPhaseAdvice(phase);
+  const advice = t(getPhaseAdvice(phase));
   const adjColor = adjustment > 0 ? "#D97706" : adjustment < 0 ? "#059669" : "#6B7280";
 
   return (
@@ -535,7 +573,7 @@ function CyclePhaseCard() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={cp.label}>{t("home_cycle_phase")}</Text>
-          <Text style={cp.phase}>{t("home_phase_label", { phase })}</Text>
+          <Text style={cp.phase}>{t("cycle_phase_suffix")} {t("phase_" + phase.toLowerCase())}</Text>
         </View>
         <View style={[cp.adjBadge, { backgroundColor: adjColor + "18" }]}>
           <Text style={[cp.adjTxt, { color: adjColor }]}>
@@ -546,28 +584,37 @@ function CyclePhaseCard() {
       <Text style={cp.advice}>{advice}</Text>
       {calories !== null && (
         <View style={cp.calRow}>
-          <Text style={[cp.calAdjNote, { color: adjColor }]}>
-            {adjustment !== 0
-              ? t("home_kcal_adjusted", { adj: `${adjustment > 0 ? "+" : ""}${adjustment}` })
-              : t("home_no_kcal_change")}
-          </Text>
-          <View style={cp.calChips}>
-            <View style={[cp.calChip, { borderTopColor: "#7C3AED" }]}>
-              <Text style={cp.calChipLabel}>{t("home_maintain")}</Text>
-              <Text style={[cp.calChipVal, { color: "#7C3AED" }]}>{calories.maintenance + adjustment}</Text>
-              <Text style={cp.calChipUnit}>kcal</Text>
+          <TouchableOpacity
+            style={cp.calToggleRow}
+            onPress={toggleShowCal}
+            activeOpacity={0.7}
+          >
+            <Text style={[cp.calAdjNote, { color: adjColor }]}>
+              {adjustment !== 0
+                ? t("home_kcal_adjusted", { adj: `${adjustment > 0 ? "+" : ""}${adjustment}` })
+                : t("home_no_kcal_change")}
+            </Text>
+            <Ionicons name={showCal ? "chevron-up" : "chevron-down"} size={14} color="#9CA3AF" />
+          </TouchableOpacity>
+          {showCal && (
+            <View style={cp.calChips}>
+              <View style={[cp.calChip, { borderTopColor: "#7C3AED" }]}>
+                <Text style={cp.calChipLabel}>{t("home_maintain")}</Text>
+                <Text style={[cp.calChipVal, { color: "#7C3AED" }]}>{calories.maintenance + adjustment}</Text>
+                <Text style={cp.calChipUnit}>kcal</Text>
+              </View>
+              <View style={[cp.calChip, { borderTopColor: "#EC4899" }]}>
+                <Text style={cp.calChipLabel}>{t("home_loss")}</Text>
+                <Text style={[cp.calChipVal, { color: "#EC4899" }]}>{calories.loss + adjustment}</Text>
+                <Text style={cp.calChipUnit}>kcal</Text>
+              </View>
+              <View style={[cp.calChip, { borderTopColor: "#F59E0B" }]}>
+                <Text style={cp.calChipLabel}>{t("home_gain")}</Text>
+                <Text style={[cp.calChipVal, { color: "#D97706" }]}>{calories.gain + adjustment}</Text>
+                <Text style={cp.calChipUnit}>kcal</Text>
+              </View>
             </View>
-            <View style={[cp.calChip, { borderTopColor: "#EC4899" }]}>
-              <Text style={cp.calChipLabel}>{t("home_loss")}</Text>
-              <Text style={[cp.calChipVal, { color: "#EC4899" }]}>{calories.loss + adjustment}</Text>
-              <Text style={cp.calChipUnit}>kcal</Text>
-            </View>
-            <View style={[cp.calChip, { borderTopColor: "#F59E0B" }]}>
-              <Text style={cp.calChipLabel}>{t("home_gain")}</Text>
-              <Text style={[cp.calChipVal, { color: "#D97706" }]}>{calories.gain + adjustment}</Text>
-              <Text style={cp.calChipUnit}>kcal</Text>
-            </View>
-          </View>
+          )}
         </View>
       )}
     </View>
@@ -609,6 +656,7 @@ const cp = StyleSheet.create({
     backgroundColor: "#F9FAFB", borderRadius: 12,
     padding: 10, gap: 8,
   },
+  calToggleRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, marginBottom: 6 },
   calAdjNote: { fontSize: 11, fontWeight: "700", textAlign: "center" },
   calChips: { flexDirection: "row", gap: 6 },
   calChip: {
@@ -1192,10 +1240,10 @@ function usePulse(toValue = 0.94) {
   const scale = useRef(new Animated.Value(1)).current;
   const pulse = () => {
     Animated.sequence([
-      Animated.timing(scale, { toValue, duration: 70, useNativeDriver: true }),
+      Animated.timing(scale, { toValue, duration: 50, useNativeDriver: true }),
       Animated.timing(scale, {
         toValue: 1,
-        duration: 130,
+        duration: 80,
         useNativeDriver: true,
       }),
     ]).start();
@@ -1230,7 +1278,7 @@ function XpBadge({ amount = 10, done }) {
   );
 }
 
-function CheckBtn({ done, onPress, scale: outerScale }) {
+function CheckBtn({ done, onPress, onUndo, scale: outerScale, disabled }) {
   const prevDoneRef = useRef(done);
   const innerScale  = useRef(new Animated.Value(1)).current;
   const ringScale   = useRef(new Animated.Value(0.8)).current;
@@ -1293,14 +1341,15 @@ function CheckBtn({ done, onPress, scale: outerScale }) {
         }}
       >
         <TouchableOpacity
-          style={[cd.checkBtn, done && cd.checkDone]}
-          onPress={onPress}
-          activeOpacity={0.7}
+          style={[cd.checkBtn, done && cd.checkDone, disabled && cd.checkDisabled]}
+          onPress={disabled ? undefined : done ? onUndo : onPress}
+          activeOpacity={disabled ? 1 : 0.7}
+          disabled={disabled}
         >
           <Ionicons
-            name="checkmark"
+            name={disabled ? "ban-outline" : "checkmark"}
             size={14}
-            color={done ? "white" : "#DDD6FE"}
+            color={disabled ? "#D1D5DB" : done ? "white" : "#DDD6FE"}
           />
         </TouchableOpacity>
       </Animated.View>
@@ -1372,6 +1421,7 @@ const cd = StyleSheet.create({
     justifyContent: "center",
   },
   checkDone: { backgroundColor: "#7C3AED", borderColor: "#7C3AED" },
+  checkDisabled: { backgroundColor: "#F3F4F6", borderColor: "#E5E7EB" },
   base: {
     width: "100%",
     backgroundColor: "white",
@@ -1437,7 +1487,7 @@ const finCard = StyleSheet.create({
 });
 
 // ─── WaterCard ───────────────────────────────────────────────
-function WaterCard({ habit, index, onAddWater, onEdit }) {
+function WaterCard({ habit, index, onAddWater, onComplete, onUncomplete, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
   const completed = habit.lastCompletedDate === TODAY;
@@ -1445,20 +1495,28 @@ function WaterCard({ habit, index, onAddWater, onEdit }) {
   const goal = useWaterGoal(parseInt(habit.params?.dailyGoal || 2000));
   const progress = Math.min(drank / goal, 1);
   const { scale, pulse } = usePulse();
+  const { scale: checkScale, pulse: checkPulse } = usePulse(0.88);
   return (
-    <TouchableOpacity
-      activeOpacity={0.95}
-      onPress={() => onEdit(habit, index)}
-      style={[cd.base, { backgroundColor: theme.card }]}
-    >
-      <View style={cd.headerRow}>
+    <View style={[cd.base, { backgroundColor: theme.card }]}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => onEdit(habit, index)}
+        style={cd.headerRow}
+      >
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={[cd.name, { color: theme.text }]}>{getHabitDisplayName(habit, t)}</Text>
-          <Text style={cd.streak}>{t("home_day_streak", { n: habit.streak || 0 })}</Text>
+          <Text style={cd.streak}>
+            {habit.streak ? t("home_day_streak", { n: habit.streak }) : t("home_start_streak")}
+          </Text>
+          {habit.goalDays ? (
+            <Text style={{ fontSize: 10, color: "#9CA3AF", marginTop: 1 }}>
+              {Math.max(habit.goalDays - (habit.daysLeft ?? habit.goalDays), 0)}/{habit.goalDays} {t("stats_days")}
+            </Text>
+          ) : null}
         </View>
-        {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
-      </View>
+        <XpBadge amount={10} done={completed} />
+      </TouchableOpacity>
       <View style={wt.barBg}>
         <View style={[wt.barFill, { width: `${progress * 100}%` }]} />
       </View>
@@ -1466,20 +1524,24 @@ function WaterCard({ habit, index, onAddWater, onEdit }) {
         <Text style={wt.metaTxt}>{drank} ml</Text>
         <Text style={wt.metaTxt}>{t("home_goal_ml", { n: goal })}</Text>
       </View>
-      <Animated.View style={{ transform: [{ scale }] }}>
-        <TouchableOpacity
-          style={wt.btn}
-          onPress={(e) => {
-            e.stopPropagation?.();
-            pulse();
-            onAddWater(index, 250);
-          }}
-          activeOpacity={0.85}
-        >
-          <Text style={wt.btnTxt}>{t("home_add_cup")}</Text>
-        </TouchableOpacity>
-      </Animated.View>
-    </TouchableOpacity>
+      <View style={wt.actionRow}>
+        <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
+          <TouchableOpacity
+            style={wt.btn}
+            onPress={() => { pulse(); onAddWater(index, 250); }}
+            activeOpacity={0.85}
+          >
+            <Text style={wt.btnTxt}>{t("home_add_cup")}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+        <CheckBtn
+          done={completed}
+          scale={checkScale}
+          onPress={() => { if (!completed) { checkPulse(); onComplete(index); } }}
+          onUndo={() => onUncomplete(index)}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -1498,6 +1560,11 @@ const wt = StyleSheet.create({
     marginBottom: 14,
   },
   metaTxt: { fontSize: 12, color: "#9CA3AF", fontWeight: "500" },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
   btn: {
     backgroundColor: "#EFF6FF",
     borderWidth: 1,
@@ -1617,7 +1684,7 @@ const sg = StyleSheet.create({
 });
 
 // ─── SmokingCard ─────────────────────────────────────────────
-function SmokingCard({ habit, index, onComplete, onAddCigarette, onEdit }) {
+function SmokingCard({ habit, index, onComplete, onUncomplete, onAddCigarette, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
   const completed = habit.lastCompletedDate === TODAY;
@@ -1630,15 +1697,20 @@ function SmokingCard({ habit, index, onComplete, onAddCigarette, onEdit }) {
   const { scale, pulse } = usePulse();
 
   return (
-    <TouchableOpacity activeOpacity={0.8} onPress={() => onEdit(habit, index)} style={[cd.base, { backgroundColor: theme.card }]}>
-      <View style={cd.headerRow}>
+    <View style={[cd.base, { backgroundColor: theme.card }]}>
+      <TouchableOpacity activeOpacity={0.85} onPress={() => onEdit(habit, index)} style={cd.headerRow}>
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={[cd.name, { color: theme.text }]}>{getHabitDisplayName(habit, t)}</Text>
           <Text style={cd.streak}>{t("home_smoke_free_days", { n: habit.streak || 0 })}</Text>
+          {habit.goalDays ? (
+            <Text style={{ fontSize: 10, color: "#9CA3AF", marginTop: 1 }}>
+              {Math.max(habit.goalDays - (habit.daysLeft ?? habit.goalDays), 0)}/{habit.goalDays} {t("stats_days")}
+            </Text>
+          ) : null}
         </View>
         {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
-      </View>
+      </TouchableOpacity>
 
       <View style={[
         cnt.section,
@@ -1671,17 +1743,23 @@ function SmokingCard({ habit, index, onComplete, onAddCigarette, onEdit }) {
               <View
                 key={i}
                 style={[
-                  cnt.dotFilled,
-                  hasLimit && i < limit && cnt.dotWithin,
-                  hasLimit && i >= limit && cnt.dotExceeded,
+                  cnt.cigBox,
+                  hasLimit && i < limit && cnt.cigBoxWithin,
+                  hasLimit && i >= limit && cnt.cigBoxExceeded,
+                  !hasLimit && cnt.cigBoxWithin,
                 ]}
-              />
+              >
+                <Text style={cnt.cigEmoji}>🚬</Text>
+              </View>
             ))
           )}
           {count > 20 && <Text style={cnt.overflow}>+{count - 20}</Text>}
         </View>
       </View>
 
+      {exceeded && !completed && (
+        <Text style={smc.limitWarn}>{t("smoke_limit_exceeded_warn")}</Text>
+      )}
       <View style={smc.actionRow}>
         {completed ? (
           <View style={[cnt.addBtn, cnt.addBtnDone, { flex: 1 }]}>
@@ -1691,20 +1769,21 @@ function SmokingCard({ habit, index, onComplete, onAddCigarette, onEdit }) {
           <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
             <TouchableOpacity
               style={smc.addBtn}
-              onPress={(e) => {
-                e.stopPropagation?.();
-                pulse();
-                onAddCigarette(index);
-              }}
+              onPress={() => { pulse(); onAddCigarette(index); }}
               activeOpacity={0.85}
             >
               <Text style={smc.addTxt}>{t("home_add_cigarette")}</Text>
             </TouchableOpacity>
           </Animated.View>
         )}
-        <CheckBtn done={completed} onPress={(e) => { e.stopPropagation?.(); onComplete(index); }} />
+        <CheckBtn
+          done={completed}
+          disabled={exceeded && !completed}
+          onPress={() => { if (!completed && !exceeded) onComplete(index); }}
+          onUndo={() => onUncomplete(index)}
+        />
       </View>
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -1720,6 +1799,13 @@ const smc = StyleSheet.create({
     alignItems: "center",
   },
   addTxt: { fontSize: 14, fontWeight: "700", color: "#7C3AED" },
+  limitWarn: {
+    fontSize: 11,
+    color: "#DC2626",
+    fontWeight: "600",
+    marginBottom: 8,
+    textAlign: "center",
+  },
 });
 
 // ─── ScheduleTag ─────────────────────────────────────────────
@@ -1784,7 +1870,7 @@ const sched = StyleSheet.create({
 
 
 // ─── HabitCard ───────────────────────────────────────────────
-function HabitCard({ habit, index, onComplete, onEdit }) {
+function HabitCard({ habit, index, onComplete, onUncomplete, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
   const { bold } = useFontFamily();
@@ -1815,15 +1901,20 @@ function HabitCard({ habit, index, onComplete, onEdit }) {
     }, [habit.id, habit.name, habit.lastCompletedDate])
   );
 
-  const progressPct = Math.min((monthCount / daysInMonth) * 100, 100);
+  // Use log count (monthCount) as source of truth — daysLeft can be stale on old habits
+  const doneGoalDays = habit.goalDays ? monthCount : null;
+  const progressPct = habit.goalDays
+    ? Math.min((monthCount / habit.goalDays) * 100, 100)
+    : Math.min((monthCount / daysInMonth) * 100, 100);
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      onPress={() => onEdit(habit, index)}
-      style={[cd.base, { backgroundColor: theme.card }]}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
+    <View style={[cd.base, { backgroundColor: theme.card, flexDirection: "row", alignItems: "center" }]}>
+      {/* Left: tappable info area → opens details */}
+      <TouchableOpacity
+        activeOpacity={0.7}
+        onPress={() => onEdit(habit, index)}
+        style={{ flex: 1, flexDirection: "row", alignItems: "center" }}
+      >
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={[cd.name, { color: theme.text, fontFamily: bold }]}>{getHabitDisplayName(habit, t)}</Text>
@@ -1838,24 +1929,32 @@ function HabitCard({ habit, index, onComplete, onEdit }) {
               : t("home_start_streak")}
           </Text>
           <ScheduleTag habit={habit} />
-          {/* Monthly progress bar */}
+          {/* Progress bar */}
           <View style={{ height: 3, backgroundColor: "#EDE9FE", borderRadius: 2, marginTop: 6 }}>
             <View style={{ height: 3, width: `${progressPct}%`, backgroundColor: "#7C3AED", borderRadius: 2 }} />
           </View>
           <Text style={{ fontSize: 10, color: "#9CA3AF", marginTop: 2 }}>
-            {monthCount}/{daysInMonth} {t("stats_days")}
+            {habit.goalDays
+              ? `${doneGoalDays}/${habit.goalDays} ${t("stats_days")}`
+              : `${monthCount}/${daysInMonth} ${t("stats_days")}`}
           </Text>
         </View>
-        <View style={{ alignItems: "center", gap: 6 }}>
-          <XpBadge amount={10} done={completed} />
-          <CheckBtn
-            done={completed}
-            scale={scale}
-            onPress={() => { pulse(); onComplete(index); }}
-          />
-        </View>
+      </TouchableOpacity>
+      {/* Right: check button — separate from info touchable to avoid nesting issues */}
+      <View style={{ alignItems: "center", gap: 6, paddingLeft: 8 }}>
+        <XpBadge amount={10} done={completed} />
+        <CheckBtn
+          done={completed}
+          scale={scale}
+          onPress={() => {
+            if (completed) return;
+            pulse();
+            onComplete(index);
+          }}
+          onUndo={() => onUncomplete(index)}
+        />
       </View>
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -2065,7 +2164,7 @@ const isCountable = (h) =>
   getCountGoal(h) !== null;
 
 // ─── CountCard ───────────────────────────────────────────────
-function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
+function CountCard({ habit, index, onComplete, onUncomplete, onAddCount, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
   const completed = habit.lastCompletedDate === TODAY;
@@ -2083,24 +2182,27 @@ function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
   const unitLabel = t(pluralKeyMap[unit] || "unit_times");
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.95}
-      onPress={() => onEdit(habit, index)}
-      style={[cd.base, { backgroundColor: theme.card }]}
-    >
-      <View style={cd.headerRow}>
+    <View style={[cd.base, { backgroundColor: theme.card }]}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => onEdit(habit, index)}
+        style={cd.headerRow}
+      >
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={[cd.name, { color: theme.text }]}>{getHabitDisplayName(habit, t)}</Text>
           <Text style={cd.streak}>
-            {habit.streak
-              ? t("home_day_streak", { n: habit.streak })
-              : t("home_start_streak")}
+            {habit.streak ? t("home_day_streak", { n: habit.streak }) : t("home_start_streak")}
           </Text>
+          {habit.goalDays ? (
+            <Text style={{ fontSize: 10, color: "#9CA3AF", marginTop: 1 }}>
+              {Math.max(habit.goalDays - (habit.daysLeft ?? habit.goalDays), 0)}/{habit.goalDays} {t("stats_days")}
+            </Text>
+          ) : null}
           <ScheduleTag habit={habit} />
         </View>
         {completed ? <DoneBadge /> : <XpBadge amount={10} done={false} />}
-      </View>
+      </TouchableOpacity>
 
       <View style={[cnt.section, exceeded && cnt.sectionExceeded, (atLimit || (isLimit && count > 0 && !exceeded)) && cnt.sectionWithin]}>
         <View style={cnt.metaRow}>
@@ -2138,11 +2240,7 @@ function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
           <Animated.View style={[{ flex: 1 }, { transform: [{ scale }] }]}>
             <TouchableOpacity
               style={[cnt.addBtn, goalReached && cnt.addBtnDone, exceeded && cnt.addBtnExceeded]}
-              onPress={(e) => {
-                e.stopPropagation?.();
-                pulse();
-                onAddCount(index);
-              }}
+              onPress={() => { pulse(); onAddCount(index); }}
               activeOpacity={0.85}
             >
               <Text style={[cnt.addTxt, goalReached && cnt.addTxtDone, exceeded && cnt.addTxtExceeded]}>
@@ -2153,13 +2251,11 @@ function CountCard({ habit, index, onComplete, onAddCount, onEdit }) {
         )}
         <CheckBtn
           done={completed}
-          onPress={(e) => {
-            e.stopPropagation?.();
-            onComplete(index);
-          }}
+          onPress={() => { if (!completed) onComplete(index); }}
+          onUndo={() => onUncomplete(index)}
         />
       </View>
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -2201,6 +2297,17 @@ const cnt = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: "#6D28D9",
   },
+  cigBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: "#EDE9FE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cigBoxWithin: { backgroundColor: "#D1FAE5" },
+  cigBoxExceeded: { backgroundColor: "#FEE2E2" },
+  cigEmoji: { fontSize: 16 },
   emptyHint: { fontSize: 12, color: "#C4B5FD", fontStyle: "italic" },
   overflow: {
     fontSize: 12,
@@ -2371,7 +2478,7 @@ const fast = StyleSheet.create({
 });
 
 // ─── LanguageHabitCard ────────────────────────────────────────
-function LanguageHabitCard({ habit, index, onComplete, onEdit }) {
+function LanguageHabitCard({ habit, index, onComplete, onUncomplete, onEdit }) {
   const { theme } = useTheme();
   const { t } = useLanguage();
   const completed = habit.lastCompletedDate === TODAY;
@@ -2380,50 +2487,42 @@ function LanguageHabitCard({ habit, index, onComplete, onEdit }) {
   const minutes = habit.params?.minutes;
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      onPress={() => onEdit(habit, index)}
-      style={[cd.base, { backgroundColor: theme.card }]}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
+    <View style={[cd.base, { backgroundColor: theme.card, flexDirection: "row", alignItems: "center" }]}>
+      <TouchableOpacity
+        activeOpacity={0.7}
+        onPress={() => onEdit(habit, index)}
+        style={{ flex: 1, flexDirection: "row", alignItems: "center" }}
+      >
         <EmojiBox emoji={habit.emoji} />
         <View style={{ flex: 1 }}>
           <Text style={[cd.name, { color: theme.text }]}>{getHabitDisplayName(habit, t)}</Text>
           {lang ? (
-            <Text
-              style={{
-                fontSize: 13,
-                color: "#7C3AED",
-                fontWeight: "600",
-                marginTop: 1,
-              }}
-            >
-              🗣 {lang}
-              {minutes ? `  ·  ${minutes} min/day` : ""}
+            <Text style={{ fontSize: 13, color: "#7C3AED", fontWeight: "600", marginTop: 1 }}>
+              🗣 {lang}{minutes ? `  ·  ${minutes} min/day` : ""}
             </Text>
           ) : minutes ? (
-            <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 1 }}>
-              {minutes} min/day
-            </Text>
+            <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 1 }}>{minutes} min/day</Text>
           ) : null}
           <Text style={cd.streak}>
-            {habit.streak
-              ? t("home_day_streak", { n: habit.streak })
-              : t("home_start_streak")}
+            {habit.streak ? t("home_day_streak", { n: habit.streak }) : t("home_start_streak")}
           </Text>
+          {habit.goalDays ? (
+            <Text style={{ fontSize: 10, color: "#9CA3AF", marginTop: 1 }}>
+              {Math.max(habit.goalDays - (habit.daysLeft ?? habit.goalDays), 0)}/{habit.goalDays} {t("stats_days")}
+            </Text>
+          ) : null}
         </View>
+      </TouchableOpacity>
+      <View style={{ alignItems: "center", gap: 6, paddingLeft: 8 }}>
         <XpBadge amount={10} done={completed} />
-        <View style={{ width: 10 }} />
         <CheckBtn
           done={completed}
           scale={scale}
-          onPress={() => {
-            pulse();
-            onComplete(index);
-          }}
+          onPress={() => { if (!completed) { pulse(); onComplete(index); } }}
+          onUndo={() => onUncomplete(index)}
         />
       </View>
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -2573,7 +2672,7 @@ const sn = StyleSheet.create({
 // ─── Main Screen ─────────────────────────────────────────────
 export default function Home() {
   const {
-    habits,
+    habits: allHabits,
     loading,
     completeHabit,
     uncompleteHabit,
@@ -2582,11 +2681,36 @@ export default function Home() {
     addHabitCount,
     removeHabit,
     importHabits,
+    updateHabit,
+    archiveHabit,
+    continueHabitForDays,
+    resetHabitChallenge,
   } = useHabits();
+
+  // Active habits shown in the list — finished/expired/archived handled separately
+  const habits = allHabits.filter(h => !h.status || h.status === undefined);
+
+  // Habits awaiting user decision (finished challenge or expired period)
+  const pendingReviewHabits = allHabits.filter(
+    h => h.status === "finished" || h.status === "expired"
+  );
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [challengeModal, setChallengeModal] = useState(false);
+  const [challengeStep, setChallengeStep] = useState("decision"); // "decision" | "days"
+  const [challengeDaysInput, setChallengeDaysInput] = useState("");
+
+  // Show modal when there are pending habits to review
+  useEffect(() => {
+    if (pendingReviewHabits.length > 0) {
+      setReviewIndex(0);
+      setChallengeModal(true);
+    }
+  }, [pendingReviewHabits.length]);
   const { t } = useLanguage();
   const { bold, semi } = useFontFamily();
   const { user } = useAuth();
   const { isDark, theme } = useTheme();
+  const { isPremium } = usePremium();
   const {
     xp,
     level,
@@ -2594,16 +2718,91 @@ export default function Home() {
     progress: xpProgress,
     xpToNext,
     addXP,
+    removeXP,
   } = useGamification();
   const { mood, setMood } = useMood();
   const [tipText, setTipText] = useState(null);
   const [undoState, setUndoState] = useState(null);
   const [moodCount, setMoodCount] = useState(0);
+  const [todayMoodEmojis, setTodayMoodEmojis] = useState([]);
   const [achieveToast, setAchieveToast] = useState(null);
   const [streakToast, setStreakToast] = useState(null);
-  const triggerAchievementCheck = async (latestXp) => {
+
+  // ── Celebration modal (all habits done) ──
+  const [celebrateModal, setCelebrateModal] = useState(false);
+  const [celebrateDays, setCelebrateDays] = useState(0);
+  const fireScale = useRef(new Animated.Value(0)).current;
+  const fireBounceY = useRef(new Animated.Value(0)).current;
+  const fireBounceScale = useRef(new Animated.Value(1)).current;
+  const fireShadowScale = useRef(new Animated.Value(1)).current;
+  const fireBounceLoop = useRef(null);
+  const confettiRefL = useRef(null);
+  const confettiRefR = useRef(null);
+
+  const shootConfetti = () => {
+    try { confettiRefL.current?.start(); } catch (_) {}
+    try { confettiRefR.current?.start(); } catch (_) {}
+  };
+
+  const firePop = () => {
+    fireScale.setValue(0);
+    Animated.spring(fireScale, { toValue: 1, friction: 4, tension: 80, useNativeDriver: true }).start();
+    // start looping bounce
+    if (fireBounceLoop.current) fireBounceLoop.current.stop();
+    fireBounceY.setValue(0);
+    fireBounceScale.setValue(1);
+    fireShadowScale.setValue(1);
+    fireBounceLoop.current = Animated.loop(
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(fireBounceY, { toValue: -22, duration: 900, useNativeDriver: true }),
+          Animated.timing(fireBounceScale, { toValue: 1.08, duration: 900, useNativeDriver: true }),
+          Animated.timing(fireShadowScale, { toValue: 0.7, duration: 900, useNativeDriver: true }),
+        ]),
+        Animated.parallel([
+          Animated.timing(fireBounceY, { toValue: 0, duration: 900, useNativeDriver: true }),
+          Animated.timing(fireBounceScale, { toValue: 1, duration: 900, useNativeDriver: true }),
+          Animated.timing(fireShadowScale, { toValue: 1, duration: 900, useNativeDriver: true }),
+        ]),
+      ]),
+    );
+    fireBounceLoop.current.start();
+  };
+
+  // ── XP float animation ──
+  const xpFloatY = useRef(new Animated.Value(0)).current;
+  const xpFloatOpacity = useRef(new Animated.Value(0)).current;
+  const [xpFloatVisible, setXpFloatVisible] = useState(false);
+  const [xpFloatAmt, setXpFloatAmt] = useState(10);
+  const triggerXpFloat = (amt = 10) => {
+    setXpFloatAmt(amt);
+    setXpFloatVisible(true);
+    xpFloatY.setValue(0);
+    xpFloatOpacity.setValue(1);
+    Animated.parallel([
+      Animated.timing(xpFloatY, { toValue: -70, duration: 900, useNativeDriver: true }),
+      Animated.sequence([
+        Animated.delay(400),
+        Animated.timing(xpFloatOpacity, { toValue: 0, duration: 500, useNativeDriver: true }),
+      ]),
+    ]).start(() => setXpFloatVisible(false));
+  };
+
+  // stop bounce loop when modal closes
+  useEffect(() => {
+    if (!celebrateModal && fireBounceLoop.current) {
+      fireBounceLoop.current.stop();
+      fireBounceLoop.current = null;
+    }
+  }, [celebrateModal]);
+
+  // ── Streak Freeze ──
+  const [freezeModal, setFreezeModal] = useState(false);
+  const [freezeHabit, setFreezeHabit] = useState(null);
+  const [freezeCount, setFreezeCount] = useState(0);
+  const triggerAchievementCheck = async (latestXp, overrideHabits) => {
     const { newlyEarned } = await checkAndSaveAchievements({
-      habits,
+      habits: overrideHabits ?? habits,
       xp: latestXp ?? xp,
       userStreak,
     });
@@ -2616,12 +2815,58 @@ export default function Home() {
   const loadMoodProgress = () => {
     getTodayMoods().then((moods) => {
       setMoodCount(moods.length);
+      setTodayMoodEmojis(moods.map(m => m.emoji));
       if (moods.length === 0) setMood(null);
     });
   };
 
   // Reload mood count every time screen comes into focus
   useFocusEffect(useCallback(loadMoodProgress, []));
+
+  // ── Streak Freeze check on focus ──
+  useFocusEffect(useCallback(() => {
+    const checkFreeze = async () => {
+      try {
+        const today = new Date().toDateString();
+        const shown = await AsyncStorage.getItem("freezeModalShownDate");
+        if (shown === today) return; // already shown today
+
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+        const yesterdayStr = yesterday.toDateString();
+
+        const stored = await AsyncStorage.getItem("streakFreezes");
+        const count = stored ? parseInt(stored) : 0;
+        setFreezeCount(count);
+
+        // Award 1 freeze per week (max 2 stored)
+        const weekKey = `lastFreezeAwardWeek`;
+        const lastWeek = await AsyncStorage.getItem(weekKey);
+        const nowWeek = `${new Date().getFullYear()}-W${getISOWeek(new Date())}`;
+        if (lastWeek !== nowWeek && count < 2) {
+          const newCount = count + 1;
+          await AsyncStorage.setItem("streakFreezes", String(newCount));
+          await AsyncStorage.setItem(weekKey, nowWeek);
+          setFreezeCount(newCount);
+        }
+
+        // Find a habit with streak ≥ 7 that was last completed the day before yesterday
+        const dayBefore = new Date();
+        dayBefore.setDate(dayBefore.getDate() - 2);
+        const dayBeforeStr = dayBefore.toDateString();
+
+        const candidate = habits.find(
+          (h) => (h.streak ?? 0) >= 7 && h.lastCompletedDate === dayBeforeStr,
+        );
+        if (candidate) {
+          await AsyncStorage.setItem("freezeModalShownDate", today);
+          setFreezeHabit(candidate);
+          setFreezeModal(true);
+        }
+      } catch (e) {}
+    };
+    checkFreeze();
+  }, [habits]));
 
   // Rating prompt — shown once after 7 days
   useEffect(() => { maybeShowRatingPrompt(); }, []);
@@ -2669,18 +2914,18 @@ export default function Home() {
 
     setMood(v);
 
-    await saveMood(MOODS[v - 1], v, user?.uid);
+    await saveMood(MOODS[v - 1], v, user?.uid, isPremium);
     loadMoodProgress(); // ← NEW — refresh check-in count
 
     const keys = MOOD_TIP_KEYS[v];
     setTipText(t(keys[Math.floor(Math.random() * keys.length)]));
   };
 
-  const showUndo = (id, name) => {
+  const showUndo = (id, name, xpEarned = 10) => {
     setUndoState((prev) => {
       if (prev?.timeout) clearTimeout(prev.timeout);
-      const timeout = setTimeout(() => setUndoState(null), 6000);
-      return { id, name, timeout };
+      const timeout = setTimeout(() => setUndoState(null), 10000);
+      return { id, name, xpEarned, timeout };
     });
   };
 
@@ -2688,8 +2933,10 @@ export default function Home() {
     if (!undoState) return;
     clearTimeout(undoState.timeout);
     await uncompleteHabit(undoState.id);
+    await removeXP(undoState.xpEarned ?? 10);
     setUndoState(null);
   };
+
 
   const checkStreakMilestone = (newStreak) => {
     const MILESTONES = [7, 14, 30, 50, 100];
@@ -2707,16 +2954,32 @@ export default function Home() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     await completeHabit(id);
     let newXp = await addXP(10);
+    let xpEarned = 10;
     const prevStreak = userStreak;
     markStreakToday();
-    checkStreakMilestone(prevStreak + 1);
-    showUndo(id, getHabitDisplayName(h, t));
-    if (completedToday + 1 === habits.length && habits.length > 0) {
+    const isAllDone = completedToday + 1 === habits.length && habits.length > 0;
+    if (isAllDone) {
       newXp = await addXP(50);
+      xpEarned = 60;
       markChallengeToday();
-      Alert.alert(t("home_combo_title"), t("home_combo_msg"));
+      const newStreak = prevStreak + 1;
+      setCelebrateDays(newStreak);
+      if (newStreak >= 5) {
+        firePop();
+        setCelebrateModal(true);
+      } else {
+        shootConfetti();
+      }
+    } else {
+      triggerXpFloat(10);
+      checkStreakMilestone(prevStreak + 1);
     }
-    triggerAchievementCheck(newXp);
+    showUndo(id, getHabitDisplayName(h, t), xpEarned);
+    // Pass habits with this habit patched to "completed today" so perfect_day check works
+    const patchedHabits = habits.map((habit, i) =>
+      (habit.id ?? i) === id ? { ...habit, lastCompletedDate: TODAY } : habit,
+    );
+    triggerAchievementCheck(newXp, patchedHabits);
   };
 
   const handleComplete = (index) => {
@@ -2737,6 +3000,14 @@ export default function Home() {
     doComplete(index);
   };
 
+  const handleUncomplete = async (index) => {
+    const h = habits[index];
+    if (!h || h.lastCompletedDate !== TODAY) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    await uncompleteHabit(h?.id ?? index);
+    await removeXP(10);
+  };
+
   const handleAddCount = async (index) => {
     const h = habits[index];
     if (!h) return;
@@ -2747,14 +3018,30 @@ export default function Home() {
     await addHabitCount(id);
     if (!wasComplete && prevCount + 1 >= goal) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      await addXP(10);
+      let newXp = await addXP(10);
+      let xpEarned = 10;
       markStreakToday();
-      showUndo(id, getHabitDisplayName(h, t));
-      if (completedToday + 1 === habits.length && habits.length > 0) {
-        await addXP(50);
+      const patchedHabits = habits.map((habit, i) =>
+        (habit.id ?? i) === id ? { ...habit, lastCompletedDate: TODAY } : habit,
+      );
+      const isAllDone = completedToday + 1 === habits.length && habits.length > 0;
+      if (isAllDone) {
+        newXp = await addXP(50);
+        xpEarned = 60;
         markChallengeToday();
-        Alert.alert(t("home_combo_title"), t("home_combo_msg"));
+        const newStreak = userStreak + 1;
+        setCelebrateDays(newStreak);
+        if (newStreak >= 5) {
+          firePop();
+          setCelebrateModal(true);
+        } else {
+          shootConfetti();
+        }
+      } else {
+        triggerXpFloat(10);
       }
+      showUndo(id, getHabitDisplayName(h, t), xpEarned);
+      triggerAchievementCheck(newXp, patchedHabits);
     }
   };
 
@@ -2768,13 +3055,31 @@ export default function Home() {
     const willComplete = newMl >= goal && h.lastCompletedDate !== today;
     await addWaterCup(h?.id ?? index, amount);
     if (willComplete) {
-      await addXP(10);
+      const wid = h?.id ?? index;
+      let newXp = await addXP(10);
+      let xpEarned = 10;
       markStreakToday();
-      if (completedToday + 1 === habits.length && habits.length > 0) {
-        await addXP(50);
+      const patchedHabits = habits.map((habit, i) =>
+        (habit.id ?? i) === wid ? { ...habit, lastCompletedDate: TODAY } : habit,
+      );
+      const isAllDone = completedToday + 1 === habits.length && habits.length > 0;
+      if (isAllDone) {
+        newXp = await addXP(50);
+        xpEarned = 60;
         markChallengeToday();
-        Alert.alert(t("home_combo_title"), t("home_combo_msg"));
+        const newStreak = userStreak + 1;
+        setCelebrateDays(newStreak);
+        if (newStreak >= 5) {
+          firePop();
+          setCelebrateModal(true);
+        } else {
+          shootConfetti();
+        }
+      } else {
+        triggerXpFloat(10);
       }
+      showUndo(wid, getHabitDisplayName(h, t), xpEarned);
+      triggerAchievementCheck(newXp, patchedHabits);
     }
   };
 
@@ -2789,6 +3094,19 @@ export default function Home() {
     });
   const handleDelete = async (id) => removeHabit(id);
 
+  const handleUseFreeze = async () => {
+    if (!freezeHabit || freezeCount <= 0) return;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayStr = yesterday.toDateString();
+    await updateHabit(freezeHabit.id ?? freezeHabit.name, { lastCompletedDate: yesterdayStr });
+    const newCount = freezeCount - 1;
+    await AsyncStorage.setItem("streakFreezes", String(newCount));
+    setFreezeCount(newCount);
+    setFreezeModal(false);
+    setFreezeHabit(null);
+  };
+
   const getInnerCard = (habit, index) => {
     if (isFinance(habit))
       return <FinanceCard habit={habit} index={index} onEdit={handleEdit} />;
@@ -2798,6 +3116,8 @@ export default function Home() {
           habit={habit}
           index={index}
           onAddWater={handleAddWater}
+          onComplete={handleComplete}
+          onUncomplete={handleUncomplete}
           onEdit={handleEdit}
         />
       );
@@ -2807,6 +3127,7 @@ export default function Home() {
           habit={habit}
           index={index}
           onComplete={handleComplete}
+          onUncomplete={handleUncomplete}
           onAddCigarette={handleAddCigarette}
           onEdit={handleEdit}
         />
@@ -2819,6 +3140,7 @@ export default function Home() {
           habit={habit}
           index={index}
           onComplete={handleComplete}
+          onUncomplete={handleUncomplete}
           onEdit={handleEdit}
         />
       );
@@ -2828,6 +3150,7 @@ export default function Home() {
           habit={habit}
           index={index}
           onComplete={handleComplete}
+          onUncomplete={handleUncomplete}
           onAddCount={handleAddCount}
           onEdit={handleEdit}
         />
@@ -2837,6 +3160,7 @@ export default function Home() {
         habit={habit}
         index={index}
         onComplete={handleComplete}
+        onUncomplete={handleUncomplete}
         onEdit={handleEdit}
       />
     );
@@ -2894,6 +3218,207 @@ export default function Home() {
         onClose={() => setShowReorder(false)}
         onSave={handleSaveOrder}
       />
+
+      {/* ── Streak Freeze Modal ── */}
+      <Modal visible={freezeModal} transparent animationType="fade" onRequestClose={() => setFreezeModal(false)}>
+        <View style={styles.overlayBg}>
+          <View style={[styles.celebrateCard, { backgroundColor: isDark ? "#1E1B33" : "#FFFFFF" }]}>
+            <Text style={styles.freezeIcon}>🛡️</Text>
+            <Text style={[styles.celebrateTitle, { color: theme.text, fontFamily: bold }]}>
+              {t("freeze_title")}
+            </Text>
+            <Text style={[styles.celebrateSubtitle, { color: theme.textMuted }]}>
+              {t("freeze_desc", { name: getHabitDisplayName(freezeHabit || {}, t), n: freezeHabit?.streak ?? 0 })}
+            </Text>
+            <Text style={[styles.freezeCountTxt, { color: theme.textMuted }]}>
+              🛡️ × {freezeCount} {t("freeze_available")}
+            </Text>
+            {freezeCount > 0 ? (
+              <TouchableOpacity style={styles.celebrateBtn} onPress={handleUseFreeze} activeOpacity={0.8}>
+                <Text style={[styles.celebrateBtnTxt, { fontFamily: bold }]}>{t("freeze_use")}</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={[styles.freezeCountTxt, { color: "#F87171", marginTop: 8 }]}>{t("freeze_empty")}</Text>
+            )}
+            <TouchableOpacity onPress={() => setFreezeModal(false)} style={{ marginTop: 12 }}>
+              <Text style={{ color: theme.textMuted, fontSize: 14 }}>{t("freeze_skip")}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ── Challenge Finished / Expired Modal ── */}
+      {(() => {
+        const h = pendingReviewHabits[reviewIndex];
+        if (!h) return null;
+        const isSuccess = h.status === "finished";
+        const goalDays = h.goalDays ?? 0;
+        const completedDays = goalDays - (h.daysLeft ?? 0);
+        const advanceOrClose = () => {
+          setChallengeStep("decision");
+          setChallengeDaysInput("");
+          if (reviewIndex + 1 < pendingReviewHabits.length) {
+            setReviewIndex(i => i + 1);
+          } else {
+            setChallengeModal(false);
+          }
+        };
+        return (
+          <Modal visible={challengeModal} transparent animationType="slide" onRequestClose={() => setChallengeModal(false)}>
+            <KeyboardAvoidingView
+              style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" }}
+              behavior={Platform.OS === "ios" ? "padding" : "height"}
+            >
+              <View style={{
+                backgroundColor: "#fff",
+                borderTopLeftRadius: 28,
+                borderTopRightRadius: 28,
+                paddingHorizontal: 28,
+                paddingTop: 12,
+                paddingBottom: 40,
+                alignItems: "center",
+              }}>
+                {/* Drag handle */}
+                <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#E5E7EB", marginBottom: 20 }} />
+
+                <Text style={{ fontSize: 44, marginBottom: 8 }}>
+                  {isSuccess ? "🏆" : "⏰"}
+                </Text>
+                <Text style={{ fontSize: 13, fontWeight: "600", color: isSuccess ? "#7C3AED" : "#D97706", letterSpacing: 1, textTransform: "uppercase", marginBottom: 12 }}>
+                  {t("chall_finished_title")}
+                </Text>
+                <Text style={{ fontSize: 32, marginBottom: 4 }}>{h.emoji}</Text>
+                <Text style={{ fontSize: 22, fontWeight: "800", color: "#1F2937", textAlign: "center", marginBottom: 8 }}>
+                  {getHabitDisplayName(h, t)}
+                </Text>
+                <Text style={{ fontSize: 14, color: "#6B7280", textAlign: "center", marginBottom: 28, lineHeight: 20 }}>
+                  {isSuccess
+                    ? t("chall_finished_success", { n: goalDays })
+                    : t("chall_finished_expired", { n: goalDays })}
+                </Text>
+
+                {/* Buton principal */}
+                {isSuccess ? (
+                  challengeStep === "days" ? (
+                    <View style={{ width: "100%", marginBottom: 8 }}>
+                      <Text style={{ color: "#6B7280", fontSize: 14, marginBottom: 10, textAlign: "center" }}>
+                        {t("chall_continue_how_many")}
+                      </Text>
+                      <TextInput
+                        style={{
+                          borderWidth: 1.5,
+                          borderColor: "#7C3AED",
+                          borderRadius: 14,
+                          paddingHorizontal: 16,
+                          paddingVertical: 12,
+                          fontSize: 26,
+                          fontWeight: "700",
+                          textAlign: "center",
+                          color: "#1F2937",
+                          backgroundColor: "#F5F3FF",
+                          marginBottom: 12,
+                          width: "100%",
+                        }}
+                        keyboardType="number-pad"
+                        maxLength={3}
+                        placeholder="30"
+                        placeholderTextColor="#C4B5FD"
+                        value={challengeDaysInput}
+                        onChangeText={setChallengeDaysInput}
+                        autoFocus
+                      />
+                      <TouchableOpacity
+                        style={{ backgroundColor: "#10B981", borderRadius: 16, paddingVertical: 15, alignItems: "center", marginBottom: 10, width: "100%" }}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          const days = parseInt(challengeDaysInput);
+                          if (!days || days < 1) return;
+                          continueHabitForDays(h.id ?? h.name, days);
+                          advanceOrClose();
+                        }}
+                      >
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
+                          {t("chall_continue_confirm")}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity activeOpacity={0.7} onPress={() => { setChallengeStep("decision"); setChallengeDaysInput(""); }}>
+                        <Text style={{ color: "#9CA3AF", fontSize: 14, textAlign: "center" }}>{t("back")}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={{ backgroundColor: "#10B981", borderRadius: 16, paddingVertical: 15, alignItems: "center", marginBottom: 10, width: "100%" }}
+                      activeOpacity={0.8}
+                      onPress={() => { setChallengeStep("days"); setChallengeDaysInput(""); }}
+                    >
+                      <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>{t("chall_finished_continue")}</Text>
+                    </TouchableOpacity>
+                  )
+                ) : (
+                  <TouchableOpacity
+                    style={{ backgroundColor: "#F59E0B", borderRadius: 16, paddingVertical: 15, alignItems: "center", marginBottom: 10, width: "100%" }}
+                    activeOpacity={0.8}
+                    onPress={() => { resetHabitChallenge(h.id ?? h.name); advanceOrClose(); }}
+                  >
+                    <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>{t("chall_finished_restart")}</Text>
+                  </TouchableOpacity>
+                )}
+
+                {/* Buton arhivare — discret, secundar */}
+                <TouchableOpacity
+                  style={{ backgroundColor: "#F3F4F6", borderRadius: 16, paddingVertical: 15, alignItems: "center", width: "100%" }}
+                  activeOpacity={0.8}
+                  onPress={() => { archiveHabit(h.id ?? h.name); advanceOrClose(); }}
+                >
+                  <Text style={{ color: "#6B7280", fontSize: 15, fontWeight: "600" }}>
+                    {t("chall_finished_archive")}
+                  </Text>
+                </TouchableOpacity>
+
+                {pendingReviewHabits.length > 1 && (
+                  <Text style={{ color: "#9CA3AF", fontSize: 12, marginTop: 16 }}>
+                    {reviewIndex + 1} / {pendingReviewHabits.length}
+                  </Text>
+                )}
+              </View>
+            </KeyboardAvoidingView>
+          </Modal>
+        );
+      })()}
+
+      {/* ── All-done Fire Celebration Modal ── */}
+      <Modal visible={celebrateModal} transparent animationType="fade" onRequestClose={() => setCelebrateModal(false)}>
+        <Pressable style={styles.celebrateOverlay} onPress={() => setCelebrateModal(false)}>
+          <View style={styles.celebrateContent}>
+            {/* 3D fire stack */}
+            <Animated.View style={{ transform: [{ scale: fireScale }, { translateY: fireBounceY }, { scale: fireBounceScale }], alignItems: "center" }}>
+              {/* glow ring behind fire */}
+              <View style={styles.fireGlow} />
+              {/* shadow fire below */}
+              <Text style={styles.fireShadowEmoji}>🔥</Text>
+              {/* main fire */}
+              <Text style={styles.fireMainEmoji}>🔥</Text>
+            </Animated.View>
+
+            {/* ground shadow shrinks as fire rises */}
+            <Animated.View style={[styles.fireGroundShadow, { transform: [{ scaleX: fireShadowScale }] }]} />
+
+            <Text style={[styles.celebrateTitle, { fontFamily: bold }]}>
+              {t("celebrate_title")}
+            </Text>
+            <Text style={[styles.celebrateDays, { fontFamily: bold }]}>
+              {celebrateDays} {celebrateDays === 1 ? t("celebrate_day") : t("celebrate_days")}
+            </Text>
+            <Text style={styles.celebrateSubtitle}>
+              {t("celebrate_subtitle")}
+            </Text>
+            <TouchableOpacity style={styles.celebrateBtn} onPress={() => setCelebrateModal(false)} activeOpacity={0.8}>
+              <Text style={[styles.celebrateBtnTxt, { fontFamily: bold }]}>{t("celebrate_cta")}</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
+
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -2908,6 +3433,7 @@ export default function Home() {
           xpProgress={xpProgress}
           xpToNext={xpToNext}
           streak={userStreak}
+          freezeCount={freezeCount}
           onAddHabit={() => router.push("/(tabs)/habits")}
           onPressRank={() => setShowLevels(true)}
         />
@@ -2918,6 +3444,8 @@ export default function Home() {
           onSelectMood={handleSelectMood}
           userName={userName}
           moodCount={moodCount}
+          todayEmojis={todayMoodEmojis}
+          isPremiumUser={isPremium}
         />
 
         {/* Cycle phase info — visible only when cycle tracker is connected */}
@@ -2963,7 +3491,7 @@ export default function Home() {
                       styles.catChipTxt,
                       activeCategory === cat && styles.catChipTxtActive,
                     ]}>
-                      {cat === "All" ? t("home_cat_all") : t(`cat_${cat.toLowerCase().replace(" ", "_")}`) || cat}
+                      {cat === "All" ? t("home_cat_all") : t(`cat_${cat.toLowerCase().replace(/ /g, "_")}`) || cat}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -3015,7 +3543,12 @@ export default function Home() {
           <WeeklyChallengeCard
             challengeDates={challengeDates}
             selectedChallenges={(selectedChallenges || []).filter(ch => ch && ch.id)}
-            onMarkToday={markChallengeToday}
+            onMarkToday={async () => {
+              await markChallengeToday();
+              setCelebrateDays(challengeDates.length + 1);
+              firePop();
+              setCelebrateModal(true);
+            }}
             allDoneToday={allDoneToday}
           />
           <TipCard tip={tipText} />
@@ -3042,6 +3575,38 @@ export default function Home() {
           </View>
         </View>
       )}
+
+      {/* ── XP Float ── */}
+      {xpFloatVisible && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.xpFloat, { opacity: xpFloatOpacity, transform: [{ translateY: xpFloatY }] }]}
+        >
+          <Text style={styles.xpFloatTxt}>+{xpFloatAmt} XP ⚡</Text>
+        </Animated.View>
+      )}
+
+      {/* ── Confetti burst — rendered last so it's on top of everything ── */}
+      <ConfettiCannon
+        ref={confettiRefL}
+        count={120}
+        origin={{ x: -10, y: 0 }}
+        autoStart={false}
+        fadeOut
+        fallSpeed={2800}
+        explosionSpeed={400}
+        colors={["#7C3AED", "#F59E0B", "#10B981", "#3B82F6", "#EC4899", "#F97316"]}
+      />
+      <ConfettiCannon
+        ref={confettiRefR}
+        count={120}
+        origin={{ x: Dimensions.get("window").width + 10, y: 0 }}
+        autoStart={false}
+        fadeOut
+        fallSpeed={2800}
+        explosionSpeed={400}
+        colors={["#7C3AED", "#F59E0B", "#10B981", "#3B82F6", "#EC4899", "#F97316"]}
+      />
     </LinearGradient>
   );
 }
@@ -3210,5 +3775,117 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 4,
     alignItems: "stretch",
+  },
+
+  // ── Modals (freeze + celebrate) ──
+  overlayBg: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // Fire celebration — no card, floats on dark overlay
+  celebrateOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(10,5,30,0.82)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  celebrateContent: {
+    alignItems: "center",
+    paddingHorizontal: 32,
+  },
+  fireGlow: {
+    position: "absolute",
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: "#FF6B00",
+    opacity: 0.18,
+    top: -10,
+  },
+  fireShadowEmoji: {
+    fontSize: 90,
+    position: "absolute",
+    top: 18,
+    opacity: 0.25,
+    transform: [{ scaleY: 0.35 }, { scaleX: 0.9 }],
+  },
+  fireMainEmoji: {
+    fontSize: 110,
+    textShadowColor: "#FF4500",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 30,
+  },
+  fireGroundShadow: {
+    width: 80,
+    height: 14,
+    borderRadius: 40,
+    backgroundColor: "rgba(255,100,0,0.25)",
+    marginTop: -6,
+    marginBottom: 24,
+  },
+  freezeIcon: { fontSize: 56, marginBottom: 8 },
+  celebrateTitle: {
+    fontSize: 24,
+    fontWeight: "800",
+    textAlign: "center",
+    marginBottom: 6,
+    color: "white",
+  },
+  celebrateDays: {
+    fontSize: 36,
+    color: "#FF8C00",
+    marginVertical: 4,
+    textShadowColor: "#FF4500",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 12,
+  },
+  celebrateSubtitle: {
+    fontSize: 15,
+    textAlign: "center",
+    marginBottom: 28,
+    lineHeight: 22,
+    color: "rgba(255,255,255,0.7)",
+  },
+  freezeCountTxt: {
+    fontSize: 13,
+    marginBottom: 16,
+    textAlign: "center",
+  },
+  celebrateBtn: {
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 36,
+    paddingVertical: 15,
+    borderRadius: 22,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  celebrateBtnTxt: {
+    color: "white",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+
+  // ── XP Float ──
+  xpFloat: {
+    position: "absolute",
+    bottom: 160,
+    alignSelf: "center",
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 20,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  xpFloatTxt: {
+    color: "white",
+    fontWeight: "800",
+    fontSize: 16,
   },
 });

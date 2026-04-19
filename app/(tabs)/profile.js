@@ -12,6 +12,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -53,7 +54,7 @@ export default function Profile() {
   const { logout, deleteAccount, user } = useAuth();
   const { habits, importHabits, updateHabit } = useHabits();
   const { t, language } = useLanguage();
-  const { isDark, theme } = useTheme();
+  const { isDark, theme, toggleTheme } = useTheme();
   const { bold, semi } = useFontFamily();
 
   const [weight, setWeight]           = useState("");
@@ -402,7 +403,7 @@ export default function Profile() {
         {/* ── Achievements ─────────────────────────────────── */}
         <SectionCard theme={theme}>
           <View style={styles.achieveHeader}>
-            <Text style={[styles.cardTitle, { fontFamily: bold }]}>🏅 Achievements</Text>
+            <Text style={[styles.cardTitle, { fontFamily: bold }]}>🏅 {t("achievements_title")}</Text>
             <Text style={styles.achieveSubtitle}>
               {earnedIds.length}/{ACHIEVEMENTS.length}
             </Text>
@@ -413,7 +414,10 @@ export default function Profile() {
             contentContainerStyle={styles.badgesRow}
           >
             {ACHIEVEMENTS.map((a) => {
-              const earned = earnedIds.includes(a.id);
+              // perfect_day is re-evaluated live so it reflects today's state
+              const earned = a.id === "perfect_day"
+                ? a.check({ habits, xp, userStreak })
+                : earnedIds.includes(a.id);
               return (
                 <TouchableOpacity
                   key={a.id}
@@ -427,8 +431,8 @@ export default function Profile() {
                   onPress={() => {
                     if (!earned) {
                       Alert.alert(
-                        `🔒 ${a.name}`,
-                        a.desc,
+                        `🔒 ${t(a.nameKey)}`,
+                        t(a.descKey),
                         [{ text: "OK" }]
                       );
                     }
@@ -439,7 +443,7 @@ export default function Profile() {
                   </Text>
                   <Text style={[styles.badgeChipName, !earned && { color: "#9CA3AF" }]}
                     numberOfLines={1}>
-                    {earned ? a.name : a.name}
+                    {t(a.nameKey)}
                   </Text>
                 </TouchableOpacity>
               );
@@ -543,6 +547,15 @@ export default function Profile() {
                 label={t("language")}
                 value={LANG_LABEL}
                 onPress={() => router.push("/language?from=profile")}
+                theme={theme}
+              />
+              <SettingRow
+                icon="moon-outline"
+                iconBg="#EDE9FE"
+                iconColor="#7C3AED"
+                label={t("dark_mode")}
+                value={isDark ? t("toggle_on") : t("toggle_off")}
+                onPress={toggleTheme}
                 theme={theme}
               />
               <SettingRow

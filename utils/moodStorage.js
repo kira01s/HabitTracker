@@ -4,9 +4,17 @@ import { updateHabitWidget } from "../widgets/widgetUpdater";
 
 const getToday = () => new Date().toISOString().split("T")[0];
 
-export const saveMood = async (emoji, value, uid) => {
+const MAX_MOODS_PER_DAY = 5;
+
+export const saveMood = async (emoji, value, uid, isPremium = false) => {
   const raw = await AsyncStorage.getItem("dailyMoods");
   const all = raw ? JSON.parse(raw) : [];
+
+  const today = getToday();
+  if (!isPremium) {
+    const todayCount = all.filter((m) => m.date === today).length;
+    if (todayCount >= MAX_MOODS_PER_DAY) return false;
+  }
 
   all.push({
     emoji,
@@ -19,6 +27,7 @@ export const saveMood = async (emoji, value, uid) => {
   await AsyncStorage.setItem("dailyMoods", serialized);
   pushToCloud(uid, "dailyMoods", serialized).catch(() => {});
   updateHabitWidget().catch(() => {});
+  return true;
 };
 
 export const getTodayMoods = async () => {

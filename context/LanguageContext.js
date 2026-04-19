@@ -31,7 +31,10 @@ export function LanguageProvider({ children }) {
   // t("key", { name: "John" }) → string with interpolation
   const t = (key, vars) => {
     const translations = TRANSLATIONS[language] || TRANSLATIONS.en;
-    let text = translations[key] ?? TRANSLATIONS.en[key] ?? key;
+    // Pluralization: if n === 1 and a _one variant exists, use it
+    const pluralKey = vars?.n === 1 ? key + "_one" : null;
+    let text = (pluralKey && (translations[pluralKey] ?? TRANSLATIONS.en[pluralKey]))
+      || (translations[key] ?? TRANSLATIONS.en[key] ?? key);
     if (vars && typeof text === "string") {
       Object.entries(vars).forEach(([k, v]) => {
         text = text.replace(new RegExp(`{{${k}}}`, "g"), String(v));

@@ -1,6 +1,8 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,6 +13,11 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { habits as ALL_HABITS } from "../data/habits";
+import { useHabits } from "../context/HabitContext";
+import { useLanguage } from "../context/LanguageContext";
+import { useFontFamily } from "../constants/fonts";
+import { scheduleHabitReminder } from "../utils/habitNotifications";
 
 // ── Mini Calendar Picker (popup) ──────────────────────────────
 
@@ -133,16 +140,6 @@ const cal = StyleSheet.create({
   clearBtn: { marginTop: 10, alignItems: "center", paddingVertical: 8, backgroundColor: "#FFF1F2", borderRadius: 10 },
   clearTxt: { fontSize: 13, color: "#7C3AED", fontWeight: "700" },
 });
-import { useHabits } from "../context/HabitContext";
-import { useFocusEffect } from "expo-router";
-import { useCallback } from "react";
-
-import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { habits as ALL_HABITS } from "../data/habits";
-import { useLanguage } from "../context/LanguageContext";
-import { useFontFamily } from "../constants/fonts";
-import { scheduleHabitReminder } from "../utils/habitNotifications";
 
 const formatThousands = (val) => {
   const digits = val.replace(/\D/g, "");
@@ -165,6 +162,7 @@ const PARAM_LABEL_KEYS = {
   "Times per day":           "param_times_per_day",
   "Times per week":          "param_times_per_week",
   "Laps per session":        "param_laps_per_session",
+  "Daily limit to quit":     "param_quit_limit",
 };
 
 export default function HabitSetup() {
@@ -308,6 +306,7 @@ export default function HabitSetup() {
           params: { ...autoParams, ...values, ...scheduleData, ...reminderData },
           goalDays: days,
           daysLeft: days,
+          startDate: new Date().toISOString(),
           streak: 0,
           lastCompletedDate: null,
         });
@@ -410,9 +409,16 @@ export default function HabitSetup() {
           <View style={styles.card}>
             {params.map((param) => (
               <View key={param.key} style={styles.fieldGroup}>
-                <Text style={styles.label}>
-                  {PARAM_LABEL_KEYS[param.label] ? t(PARAM_LABEL_KEYS[param.label]) : param.label}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                  <Text style={styles.label}>
+                    {PARAM_LABEL_KEYS[param.label] ? t(PARAM_LABEL_KEYS[param.label]) : param.label}
+                  </Text>
+                  {param.optional && (
+                    <Text style={{ fontSize: 11, color: "#A78BFA", fontWeight: "600" }}>
+                      {t("optional_label")}
+                    </Text>
+                  )}
+                </View>
                 {param.key === "targetDate" ? (
                   <CalendarPicker
                     value={values["targetDate"] || ""}
@@ -789,7 +795,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: "#555",
-    marginBottom: 8,
   },
   inputRow: {
     flexDirection: "row",

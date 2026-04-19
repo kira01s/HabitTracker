@@ -478,7 +478,7 @@ export function InlineCalorieCalculator({ habitName }) {
             return (
               <View style={[cal.phaseCard, { borderColor: mood.color + "44", marginBottom: 14 }]}>
                 <Text style={cal.phaseTitle}>{mood.emoji} {t("cal_cycle_phase_label", { phase: cyclePhase })}</Text>
-                <Text style={cal.phaseSub}>{getPhaseAdvice(cyclePhase)}</Text>
+                <Text style={cal.phaseSub}>{t(getPhaseAdvice(cyclePhase))}</Text>
                 {adj !== 0 && (
                   <Text style={[cal.phaseAdj, { color: adj > 0 ? "#D97706" : "#059669" }]}>
                     {t("cal_cycle_adj_pending", { adj: adj > 0 ? `+${adj}` : adj })}
@@ -501,7 +501,7 @@ export function InlineCalorieCalculator({ habitName }) {
                 return (
                   <View style={[cal.phaseCard, { borderColor: mood.color + "44" }]}>
                     <Text style={cal.phaseTitle}>{mood.emoji} {t("cal_cycle_phase_label", { phase: cyclePhase })}</Text>
-                    <Text style={cal.phaseSub}>{getPhaseAdvice(cyclePhase)}</Text>
+                    <Text style={cal.phaseSub}>{t(getPhaseAdvice(cyclePhase))}</Text>
                     {adjustment !== 0 && (
                       <Text style={[cal.phaseAdj, { color: adjustment > 0 ? "#D97706" : "#059669" }]}>
                         {t("cal_cycle_adj_done", { adj: adjustment > 0 ? `+${adjustment}` : adjustment })}
@@ -551,6 +551,16 @@ export function InlineCalorieCalculator({ habitName }) {
                   </View>
                 );
               })()}
+
+              {/* Save button — collapses back to summary view */}
+              <TouchableOpacity
+                style={cal.saveBtn}
+                onPress={() => setOpen(false)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="checkmark-circle" size={18} color="white" />
+                <Text style={cal.saveBtnTxt}>{t("save")}</Text>
+              </TouchableOpacity>
             </View>
           )}
         </View>
@@ -614,6 +624,8 @@ const cal = StyleSheet.create({
   cycleConnTxt: { fontSize: 12, color: "#065F46", fontWeight: "600" },
   calcBtn: { backgroundColor: "#7C3AED", borderRadius: 16, paddingVertical: 14, alignItems: "center", shadowColor: "#7C3AED", shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
   calcBtnTxt: { color: "white", fontWeight: "800", fontSize: 15 },
+  saveBtn: { backgroundColor: "#059669", borderRadius: 16, paddingVertical: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4 },
+  saveBtnTxt: { color: "white", fontWeight: "800", fontSize: 15 },
   results: { gap: 10, marginTop: 16 },
   phaseCard: { backgroundColor: "#FAFAFA", borderRadius: 14, padding: 12, borderWidth: 1.5 },
   phaseTitle: { fontSize: 13, fontWeight: "700", color: "#1F2937", marginBottom: 2 },

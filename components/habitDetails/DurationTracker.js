@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 import { useHabits } from "../../context/HabitContext";
@@ -17,19 +17,24 @@ export function DurationTracker({ habit, paramDef }) {
   const target = habit?.params?.[paramDef.key];
   const unit = paramDef.unit || "";
 
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, []),
-  );
+  useFocusEffect(useCallback(() => { loadData(); }, []));
+
+  // Sync when home screen marks the habit done
+  useEffect(() => {
+    if (habit.lastCompletedDate === TODAY) setDone(true);
+  }, [habit.lastCompletedDate]);
 
   const loadData = async () => {
+    // If already marked done from the home screen, trust that
+    if (habit.lastCompletedDate === TODAY) {
+      setDone(true);
+      return;
+    }
     try {
       const stored = await AsyncStorage.getItem(storageKey);
-      if (!stored) return;
+      if (!stored) { setDone(false); return; }
       const data = JSON.parse(stored);
-      if (data.date === TODAY) setDone(data.done || false);
-      else setDone(false);
+      setDone(data.date === TODAY ? (data.done || false) : false);
     } catch (e) {}
   };
 

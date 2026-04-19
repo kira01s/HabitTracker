@@ -172,6 +172,7 @@ export const habits = [
         placeholder: "e.g. 10000",
         unit: "steps",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -196,6 +197,7 @@ export const habits = [
         placeholder: "e.g. 5",
         unit: "km",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -220,6 +222,7 @@ export const habits = [
         placeholder: "e.g. 60",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -244,6 +247,7 @@ export const habits = [
         placeholder: "e.g. 30",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -269,6 +273,7 @@ export const habits = [
         placeholder: "e.g. 15",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -293,6 +298,7 @@ export const habits = [
         placeholder: "e.g. 20",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -316,6 +322,7 @@ export const habits = [
         placeholder: "e.g. 15",
         unit: "km",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -341,6 +348,7 @@ export const habits = [
         placeholder: "e.g. 20",
         unit: "laps",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -365,6 +373,7 @@ export const habits = [
         placeholder: "e.g. 10",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -443,6 +452,7 @@ export const habits = [
         placeholder: "e.g. 10",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -482,6 +492,7 @@ export const habits = [
         placeholder: "e.g. 5",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -507,6 +518,7 @@ export const habits = [
         placeholder: "e.g. 2",
         unit: "hrs",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -530,6 +542,7 @@ export const habits = [
         placeholder: "e.g. 20",
         unit: "pages",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -553,6 +566,7 @@ export const habits = [
         placeholder: "e.g. 1",
         unit: "hrs",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -584,6 +598,7 @@ export const habits = [
         placeholder: "e.g. 20",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -651,6 +666,7 @@ export const habits = [
         placeholder: "e.g. 30",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -791,6 +807,7 @@ export const habits = [
         placeholder: "e.g. 30",
         unit: "min",
         keyboardType: "numeric",
+        optional: true,
       },
       {
         key: "days",
@@ -854,7 +871,8 @@ export const habits = [
     params: [
       {
         key: "cigarettesPerDay",
-        label: "Current cigarettes/day",
+        labelKey: "param_quit_limit",
+        label: "Daily limit to quit",
         placeholder: "e.g. 10",
         unit: "cig/day",
         keyboardType: "numeric",

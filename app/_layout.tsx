@@ -17,6 +17,10 @@ import {
   Nunito_600SemiBold,
   Nunito_700Bold,
 } from "@expo-google-fonts/nunito";
+import {
+  Poppins_600SemiBold,
+  Poppins_700Bold,
+} from "@expo-google-fonts/poppins";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
@@ -25,6 +29,7 @@ import { AuthProvider } from "../context/authcontext";
 import { HabitProvider } from "../context/HabitContext";
 import { LanguageProvider } from "../context/LanguageContext";
 import { AppThemeProvider } from "../context/ThemeContext";
+import { PremiumProvider } from "../context/PremiumContext";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -35,6 +40,8 @@ export default function RootLayout() {
     Quicksand_700Bold,
     Nunito_600SemiBold,
     Nunito_700Bold,
+    Poppins_600SemiBold,
+    Poppins_700Bold,
   });
 
   useEffect(() => {
@@ -47,6 +54,7 @@ export default function RootLayout() {
     <AppThemeProvider>
     <LanguageProvider>
       <AuthProvider>
+        <PremiumProvider>
         <HabitProvider>
           <ThemeProvider
             value={colorScheme === "dark" ? DarkTheme : DefaultTheme}
@@ -81,6 +89,7 @@ export default function RootLayout() {
             <StatusBar style="auto" />
           </ThemeProvider>
         </HabitProvider>
+        </PremiumProvider>
       </AuthProvider>
     </LanguageProvider>
     </AppThemeProvider>

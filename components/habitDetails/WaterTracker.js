@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Svg, { Defs, ClipPath, Rect, Path } from "react-native-svg";
 
 import { useHabits } from "../../context/HabitContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -40,89 +41,169 @@ function usePulse() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Water Cup component
+// 3D Water Cup with wave animation
 // ─────────────────────────────────────────────────────────────
-function WaterCup({ filled, onPress, index }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const fill = useRef(new Animated.Value(filled ? 1 : 0)).current;
+const CUP_W = 38;
+const CUP_H = 52;
+
+function buildWavePath(fillRatio, waveOffset) {
+  const w = CUP_W;
+  const h = CUP_H;
+  const waterY = h - fillRatio * h;
+  const amp = 2.8;
+  const period = w;
+  const shift = waveOffset * period;
+
+  let d = `M ${-shift} ${waterY}`;
+  for (let x = -shift; x < w + period * 2; x += period) {
+    d += ` Q ${x + period * 0.25} ${waterY - amp} ${x + period * 0.5} ${waterY}`;
+    d += ` Q ${x + period * 0.75} ${waterY + amp} ${x + period} ${waterY}`;
+  }
+  d += ` L ${w + period} ${h} L ${-shift} ${h} Z`;
+  return d;
+}
+
+function WaterCup({ filled, onPress, index, waveOffset }) {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const [fillRatio, setFillRatio] = useState(filled ? 1 : 0);
+  const targetRef = useRef(filled ? 1 : 0);
 
   useEffect(() => {
-    Animated.timing(fill, {
-      toValue: filled ? 1 : 0,
-      duration: 300,
-      useNativeDriver: false,
-    }).start();
+    targetRef.current = filled ? 1 : 0;
   }, [filled]);
+
+  // Ease fill ratio toward target
+  useEffect(() => {
+    const id = setInterval(() => {
+      setFillRatio(prev => {
+        const diff = targetRef.current - prev;
+        if (Math.abs(diff) < 0.005) return targetRef.current;
+        return prev + diff * 0.18;
+      });
+    }, 30);
+    return () => clearInterval(id);
+  }, []);
 
   const handlePress = () => {
     Animated.sequence([
-      Animated.timing(scale, {
-        toValue: 0.85,
-        duration: 80,
-        useNativeDriver: true,
-      }),
-      Animated.timing(scale, {
-        toValue: 1,
-        duration: 150,
-        useNativeDriver: true,
-      }),
+      Animated.timing(pressScale, { toValue: 0.82, duration: 80, useNativeDriver: true }),
+      Animated.spring(pressScale, { toValue: 1, friction: 4, useNativeDriver: true }),
     ]).start();
     onPress(index);
   };
 
-  const fillHeight = fill.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0%", "100%"],
-  });
+  const wavePath = fillRatio > 0.02 ? buildWavePath(fillRatio, waveOffset) : null;
+  const borderColor = filled ? "#38BDF8" : "#BFDBFE";
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
-      <TouchableOpacity
-        onPress={handlePress}
-        activeOpacity={0.8}
-        style={cupStyle.wrapper}
-      >
-        <View style={cupStyle.outer}>
-          <Animated.View style={[cupStyle.fill, { height: fillHeight }]} />
-          <Text style={cupStyle.emoji}>{filled ? "💧" : "🥛"}</Text>
+    <Animated.View style={{ transform: [{ scale: pressScale }] }}>
+      <TouchableOpacity onPress={handlePress} activeOpacity={0.85} style={cs.wrapper}>
+        <View style={cs.row}>
+          {/* Cup body */}
+          <View style={[cs.cup, { borderColor }]}>
+            {/* SVG water wave */}
+            {wavePath && (
+              <Svg width={CUP_W} height={CUP_H} style={StyleSheet.absoluteFill}>
+                <Defs>
+                  <ClipPath id={`clip${index}`}>
+                    <Rect x={0} y={0} width={CUP_W} height={CUP_H} rx={7} ry={7} />
+                  </ClipPath>
+                </Defs>
+                {/* Deep water layer */}
+                <Rect
+                  x={0} y={CUP_H - fillRatio * CUP_H + 4}
+                  width={CUP_W} height={CUP_H}
+                  fill="#38BDF8" opacity={0.35}
+                  clipPath={`url(#clip${index})`}
+                />
+                {/* Wave surface */}
+                <Path
+                  d={wavePath}
+                  fill="#38BDF8"
+                  opacity={0.75}
+                  clipPath={`url(#clip${index})`}
+                />
+              </Svg>
+            )}
+
+            {/* Glass highlights (left reflection) */}
+            <View style={cs.highlightL} />
+            <View style={cs.highlightR} />
+          </View>
+
+          {/* Handle */}
+          <View style={cs.handleCol}>
+            <View style={[cs.handle, { borderColor }]} />
+          </View>
         </View>
-        <Text style={cupStyle.label}>{CUP_ML}ml</Text>
+
+        <Text style={[cs.label, filled && cs.labelFilled]}>{CUP_ML}ml</Text>
       </TouchableOpacity>
     </Animated.View>
   );
 }
 
-const cupStyle = StyleSheet.create({
-  wrapper: { alignItems: "center", margin: 5 },
-  outer: {
-    width: 52,
-    height: 60,
-    borderRadius: 12,
+const cs = StyleSheet.create({
+  wrapper: { alignItems: "center", margin: 4 },
+  row: { flexDirection: "row", alignItems: "center" },
+  cup: {
+    width: CUP_W,
+    height: CUP_H,
+    borderRadius: 7,
+    borderBottomLeftRadius: 10,
+    borderBottomRightRadius: 10,
     backgroundColor: "#EFF6FF",
     borderWidth: 2,
-    borderColor: "#BFDBFE",
     overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
   },
-  fill: {
+  // Left shine strip
+  highlightL: {
     position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "#60A5FA",
-    opacity: 0.5,
+    left: 4,
+    top: 4,
+    bottom: 10,
+    width: 4,
+    borderRadius: 4,
+    backgroundColor: "white",
+    opacity: 0.55,
   },
-  emoji: { fontSize: 20 },
-  label: { fontSize: 9, color: "#93C5FD", marginTop: 3, fontWeight: "600" },
+  // Right subtle dark edge
+  highlightR: {
+    position: "absolute",
+    right: 3,
+    top: 8,
+    bottom: 8,
+    width: 3,
+    borderRadius: 3,
+    backgroundColor: "#93C5FD",
+    opacity: 0.25,
+  },
+  handleCol: {
+    justifyContent: "center",
+    height: CUP_H,
+    marginLeft: -2,
+    paddingTop: 14,
+    paddingBottom: 14,
+  },
+  handle: {
+    width: 11,
+    height: 22,
+    borderTopRightRadius: 9,
+    borderBottomRightRadius: 9,
+    borderWidth: 2.5,
+    borderLeftWidth: 0,
+  },
+  label: { fontSize: 9, color: "#93C5FD", marginTop: 5, fontWeight: "700" },
+  labelFilled: { color: "#0EA5E9" },
 });
 
 // ─────────────────────────────────────────────────────────────
 // Embedded Water Tracker
 // ─────────────────────────────────────────────────────────────
 export function WaterTracker({ habit }) {
-  const { addWaterCup } = useHabits();
+  const { addWaterCup, setWaterMl } = useHabits();
   const { t } = useLanguage();
+  const [waveOffset, setWaveOffset] = useState(0);
   const [goal, setGoal] = useState(2000);
   const [goalSaved, setGoalSaved] = useState(false); // true = came from calculator
   const [drank, setDrank] = useState(0);
@@ -132,6 +213,11 @@ export function WaterTracker({ habit }) {
   useFocusEffect(
     useCallback(() => {
       loadData();
+      // Wave animation — single interval shared by all cups
+      const interval = setInterval(() => {
+        setWaveOffset(prev => (prev + 0.022) % 1);
+      }, 48);
+      return () => clearInterval(interval);
     }, []),
   );
 
@@ -169,12 +255,15 @@ export function WaterTracker({ habit }) {
 
   const handleCupPress = async (cupIndex) => {
     const currentFilled = Math.floor(drank / CUP_ML);
-    let newDrank =
-      cupIndex < currentFilled ? cupIndex * CUP_ML : (cupIndex + 1) * CUP_ML;
+    const newDrank = cupIndex < currentFilled ? cupIndex * CUP_ML : (cupIndex + 1) * CUP_ML;
     setDrank(newDrank);
     await saveWater(newDrank);
     const diff = newDrank - drank;
-    if (diff > 0) await addWaterCup(habit.id ?? habit.name, diff);
+    if (diff > 0) {
+      await addWaterCup(habit.id ?? habit.name, diff);
+    } else if (diff < 0) {
+      await setWaterMl(habit.id ?? habit.name, newDrank);
+    }
   };
 
   const handleQuickAdd = async (ml) => {
@@ -277,6 +366,7 @@ export function WaterTracker({ habit }) {
             index={i}
             filled={i < drankCups}
             onPress={handleCupPress}
+            waveOffset={waveOffset}
           />
         ))}
       </View>

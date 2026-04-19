@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -115,7 +116,7 @@ export default function Habits() {
             onPress={() => router.push("/createHabit")}
             activeOpacity={0.8}
           >
-            <Text style={[styles.addBtnText, { fontFamily: bold }]}>＋</Text>
+            <Ionicons name="add" size={28} color="white" />
           </TouchableOpacity>
         </View>
       </View>
@@ -301,6 +302,38 @@ export default function Habits() {
             );
           })
         )}
+        <View style={{ height: 20 }} />
+
+        {/* ── Archived challenges section ── */}
+        {(() => {
+          const archived = activeHabits.filter(h => h.status === "archived");
+          if (archived.length === 0) return null;
+          return (
+            <>
+              <Text style={[styles.archiveTitle, { color: theme.textMuted, fontFamily: bold }]}>
+                🗂 {t("archived_section")}
+              </Text>
+              {archived.map((habit, i) => {
+                const displayName = habit.nameKey ? t(habit.nameKey) : habit.name;
+                return (
+                  <View key={i} style={[styles.archiveCard, { backgroundColor: theme.card }]}>
+                    <Text style={styles.archiveEmoji}>{habit.emoji || "📦"}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.archiveName, { color: theme.text }]}>{displayName}</Text>
+                      {habit.goalDays ? (
+                        <Text style={[styles.archiveSub, { color: theme.textMuted }]}>
+                          {habit.goalDays}d challenge
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={[styles.archiveBadge, { color: theme.textMuted }]}>✓</Text>
+                  </View>
+                );
+              })}
+            </>
+          );
+        })()}
+
         <View style={{ height: 100 }} />
       </ScrollView>
     </LinearGradient>
@@ -353,11 +386,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 8,
     elevation: 4,
-  },
-  addBtnText: {
-    fontSize: 24,
-    color: "white",
-    lineHeight: 28,
   },
   searchRow: {
     paddingHorizontal: 24,
@@ -566,5 +594,41 @@ const styles = StyleSheet.create({
     color: "white",
     fontWeight: "700",
     fontSize: 15,
+  },
+
+  archiveTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    paddingHorizontal: 4,
+    marginBottom: 10,
+    marginTop: 4,
+    color: "#9CA3AF",
+  },
+  archiveCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    opacity: 0.7,
+  },
+  archiveEmoji: {
+    fontSize: 22,
+    marginRight: 12,
+  },
+  archiveName: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  archiveSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  archiveBadge: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#9CA3AF",
   },
 });

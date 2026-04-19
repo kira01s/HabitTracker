@@ -1,4 +1,5 @@
-import { createContext, useContext } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createContext, useContext, useEffect, useState } from "react";
 
 export const LIGHT = {
   mode: "light",
@@ -35,9 +36,21 @@ export const DARK = {
 const ThemeContext = createContext(undefined);
 
 export function AppThemeProvider({ children }) {
-  const isDark = false;
-  const toggleTheme = () => {};
-  const theme = LIGHT;
+  const [isDark, setIsDark] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem("appTheme")
+      .then((val) => { if (val === "dark") setIsDark(true); })
+      .catch(() => {});
+  }, []);
+
+  const toggleTheme = async () => {
+    const next = !isDark;
+    setIsDark(next);
+    await AsyncStorage.setItem("appTheme", next ? "dark" : "light").catch(() => {});
+  };
+
+  const theme = isDark ? DARK : LIGHT;
 
   return (
     <ThemeContext.Provider value={{ theme, isDark, toggleTheme }}>

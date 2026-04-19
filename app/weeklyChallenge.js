@@ -6,6 +6,7 @@ import * as Notifications from "expo-notifications";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Alert,
   Animated,
   Easing,
   Modal,
@@ -289,8 +290,9 @@ function TrackerCard({ challenge, doneDates, onMarkToday, onUnmarkToday, onRemov
   const { t } = useLanguage();
   const { bold, semi } = useFontFamily();
   const weekDays = getWeekDates();
+  const now = new Date();
+  const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const doneSet = new Set(doneDates);
-  const todayISO = new Date().toISOString().split("T")[0];
   const doneToday = doneSet.has(todayISO);
   const daysCount = doneDates.length;
   const weekComplete = daysCount >= 7;
@@ -299,6 +301,11 @@ function TrackerCard({ challenge, doneDates, onMarkToday, onUnmarkToday, onRemov
   const btnScale = useRef(new Animated.Value(1)).current;
   const barWidth = useRef(new Animated.Value(daysCount / 7)).current;
   const [justMarked, setJustMarked] = useState(false);
+
+  // Reset justMarked if a new day starts without doneToday being set
+  useEffect(() => {
+    if (!doneToday) setJustMarked(false);
+  }, [doneToday]);
 
   const handleMark = useCallback(() => {
     if (doneToday || justMarked) return;
@@ -873,6 +880,7 @@ export default function WeeklyChallengePage() {
     startFresh,
     limitToast,
     history,
+    clearHistory,
     reload,
     ready,
   } = useWeeklyChallenge();
@@ -894,6 +902,21 @@ export default function WeeklyChallengePage() {
   const [removeConfirm, setRemoveConfirm] = useState(null);
   const [reminderTarget, setReminderTarget] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [weekCompleteChallenge, setWeekCompleteChallenge] = useState(null);
+  const shownWeekComplete = useRef(new Set());
+
+  // Show modal once per challenge when it reaches 7/7 days
+  useEffect(() => {
+    for (const ch of selectedChallenges) {
+      if (!ch?.id) continue;
+      const done = getDoneDates(ch.id).length;
+      if (done >= 7 && !shownWeekComplete.current.has(ch.id)) {
+        shownWeekComplete.current.add(ch.id);
+        setWeekCompleteChallenge(ch);
+        break;
+      }
+    }
+  }, [selectedChallenges, getDoneDates]);
   const { reminders, setReminder, cancelReminder } = useReminders();
 
   const totalDays = selectedChallenges.filter(ch => ch && ch?.id).reduce((sum, ch) => sum + getDoneDates(ch?.id).length, 0);
@@ -970,6 +993,52 @@ export default function WeeklyChallengePage() {
         t={t}
       />
 
+      {/* Week complete modal */}
+      <Modal visible={!!weekCompleteChallenge} transparent animationType="fade" onRequestClose={() => setWeekCompleteChallenge(null)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 }}>
+          <View style={{ backgroundColor: "#fff", borderRadius: 24, padding: 28, width: "100%", alignItems: "center" }}>
+            <Text style={{ fontSize: 36, marginBottom: 8 }}>🏆</Text>
+            <Text style={{ fontSize: 20, fontWeight: "700", color: "#1F2937", marginBottom: 6, textAlign: "center" }}>
+              {t("wc_week_complete_title")}
+            </Text>
+            <Text style={{ fontSize: 18, fontWeight: "700", color: "#7C3AED", marginBottom: 12, textAlign: "center" }}>
+              {weekCompleteChallenge?.emoji} {weekCompleteChallenge?.title ?? ""}
+            </Text>
+            <Text style={{ fontSize: 15, color: "#6B7280", textAlign: "center", marginBottom: 24 }}>
+              {t("wc_week_complete_subtitle", { name: weekCompleteChallenge?.title ?? "" })}
+            </Text>
+
+            {/* Keep for next week */}
+            <TouchableOpacity
+              style={{ backgroundColor: "#7C3AED", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 24, width: "100%", alignItems: "center", marginBottom: 10 }}
+              activeOpacity={0.8}
+              onPress={() => setWeekCompleteChallenge(null)}
+            >
+              <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>
+                {t("wc_week_keep")}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Archive */}
+            <TouchableOpacity
+              style={{ backgroundColor: "#F3F4F6", borderRadius: 14, paddingVertical: 14, paddingHorizontal: 24, width: "100%", alignItems: "center" }}
+              activeOpacity={0.8}
+              onPress={async () => {
+                if (!weekCompleteChallenge) return;
+                const dates = getDoneDates(weekCompleteChallenge.id);
+                await archiveRemovedChallenge(weekCompleteChallenge, dates);
+                await toggleChallenge(weekCompleteChallenge);
+                setWeekCompleteChallenge(null);
+              }}
+            >
+              <Text style={{ color: "#6B7280", fontWeight: "700", fontSize: 15 }}>
+                {t("wc_week_archive")}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + 12 }]}>
         <TouchableOpacity
@@ -1030,6 +1099,32 @@ export default function WeeklyChallengePage() {
         {activeTab === "history" && (
           <>
             <HistorySection history={history} t={t} />
+            {history.length > 0 && (
+              <TouchableOpacity
+                style={s.clearHistoryBtn}
+                activeOpacity={0.8}
+                onPress={() =>
+                  Alert.alert(
+                    t("wc_clear_history_title"),
+                    t("wc_clear_history_msg"),
+                    [
+                      { text: t("cancel"), style: "cancel" },
+                      {
+                        text: t("delete"),
+                        style: "destructive",
+                        onPress: () => {
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                          clearHistory();
+                        },
+                      },
+                    ],
+                  )
+                }
+              >
+                <Ionicons name="trash-outline" size={16} color="#EF4444" />
+                <Text style={s.clearHistoryTxt}>{t("wc_clear_history_btn")}</Text>
+              </TouchableOpacity>
+            )}
             <View style={{ height: 50 }} />
           </>
         )}
@@ -1398,5 +1493,23 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     color: "#7C3AED",
+  },
+  clearHistoryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 8,
+    marginHorizontal: 24,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "#FECACA",
+    backgroundColor: "#FFF8F8",
+  },
+  clearHistoryTxt: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#EF4444",
   },
 });

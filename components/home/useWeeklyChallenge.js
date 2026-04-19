@@ -1,12 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+function localISO(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function getWeekStart() {
   const d = new Date();
   const diff = d.getDay() === 0 ? -6 : 1 - d.getDay();
   const monday = new Date(d);
   monday.setDate(d.getDate() + diff);
-  return monday.toISOString().split("T")[0];
+  return localISO(monday);
 }
 
 export function getWeekDates() {
@@ -17,14 +21,14 @@ export function getWeekDates() {
   return Array.from({ length: 7 }, (_, i) => {
     const day = new Date(monday);
     day.setDate(monday.getDate() + i);
-    return day.toISOString().split("T")[0];
+    return localISO(day);
   });
 }
 
 function getWeekEnd(weekStart) {
-  const d = new Date(weekStart);
+  const d = new Date(weekStart + "T12:00:00");
   d.setDate(d.getDate() + 6);
-  return d.toISOString().split("T")[0];
+  return localISO(d);
 }
 
 export function useWeeklyChallenge() {
@@ -161,9 +165,9 @@ export function useWeeklyChallenge() {
     const sr = await AsyncStorage.getItem("userStreak").catch(() => null);
     if (sr) {
       const s = JSON.parse(sr);
-      const todayISO = new Date().toISOString().split("T")[0];
+      const todayISO = localISO();
       const yest = new Date(); yest.setDate(yest.getDate() - 1);
-      const alive = s.lastDate === todayISO || s.lastDate === yest.toISOString().split("T")[0];
+      const alive = s.lastDate === todayISO || s.lastDate === localISO(yest);
       const count = alive ? s.count : 0;
       streakRef.current = { count, lastDate: s.lastDate };
       setUserStreak(count);
@@ -255,7 +259,7 @@ export function useWeeklyChallenge() {
 
   // ── Mark specific challenge done today ──────────────────────
   const markDoneToday = useCallback(async (challengeId) => {
-    const todayISO = new Date().toISOString().split("T")[0];
+    const todayISO = localISO();
     const current = datesMapRef.current[challengeId] || [];
     if (current.includes(todayISO)) return;
     const updated = [...current, todayISO];
@@ -267,7 +271,7 @@ export function useWeeklyChallenge() {
 
   // ── Unmark done today (undo) ───────────────────────────────
   const unmarkDoneToday = useCallback(async (challengeId) => {
-    const todayISO = new Date().toISOString().split("T")[0];
+    const todayISO = localISO();
     const current = datesMapRef.current[challengeId] || [];
     if (!current.includes(todayISO)) return;
     const updated = current.filter(d => d !== todayISO);
@@ -303,7 +307,7 @@ export function useWeeklyChallenge() {
 
   // ── Mark ALL done today ─────────────────────────────────────
   const markAllDoneToday = useCallback(async () => {
-    const todayISO = new Date().toISOString().split("T")[0];
+    const todayISO = localISO();
     const newMap = { ...datesMapRef.current };
     let changed = false;
     for (const ch of selectedRef.current) {
@@ -319,11 +323,11 @@ export function useWeeklyChallenge() {
   }, []);
 
   const markStreakToday = useCallback(async () => {
-    const todayISO = new Date().toISOString().split("T")[0];
+    const todayISO = localISO();
     const { count, lastDate } = streakRef.current;
     if (lastDate === todayISO) return;
     const yest = new Date(); yest.setDate(yest.getDate() - 1);
-    const yesterdayISO = yest.toISOString().split("T")[0];
+    const yesterdayISO = localISO(yest);
     const newCount = lastDate === yesterdayISO ? count + 1 : 1;
     streakRef.current = { count: newCount, lastDate: todayISO };
     setUserStreak(newCount);
@@ -332,11 +336,16 @@ export function useWeeklyChallenge() {
 
   const getDoneDates = useCallback((id) => doneDatesMap[id] || [], [doneDatesMap]);
 
-  const todayISO = new Date().toISOString().split("T")[0];
+  const todayISO = localISO();
   const validChallenges = selectedChallenges.filter(ch => ch && typeof ch === "object" && ch?.id);
   const combinedDoneDates = [...new Set(Object.values(doneDatesMap).flat())];
   const allDoneToday = validChallenges.length > 0 &&
     validChallenges.every(ch => (doneDatesMap[ch?.id] || []).includes(todayISO));
+
+  const clearHistory = useCallback(async () => {
+    setHistory([]);
+    await AsyncStorage.removeItem("weeklyHistory").catch(() => {});
+  }, []);
 
   return {
     selectedChallenges: validChallenges,
@@ -346,6 +355,7 @@ export function useWeeklyChallenge() {
     markAllDoneToday,
     allDoneToday,
     history,
+    clearHistory,
     weekPrompt,
     continueChallenge,
     startFresh,

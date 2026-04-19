@@ -1,17 +1,19 @@
+import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
+import { useFontFamily } from "../constants/fonts";
 import { useLanguage } from "../context/LanguageContext";
 
 const HABIT_TEMPLATES = [
@@ -73,65 +75,74 @@ const HABIT_TEMPLATES = [
 ];
 
 const EMOJIS = [
-  "⭐",
-  "🎯",
-  "💡",
-  "🔥",
-  "🌟",
-  "💎",
-  "🏆",
-  "🎪",
-  "🌈",
-  "🦋",
-  "🌸",
-  "🍀",
-  "🎨",
-  "🎵",
-  "📌",
-  "💪",
+  "🎯","💪","🔥","📚","🧘","🏃","💧","🌿","🎨","🎵",
+  "🌸","🍀","💎","🏆","🌙","🌅","📔","🙏","💡","🗣️",
+  "🏋️","🚴","🏊","🤸","🍱","📵","⏰","🚿","📋","🌈",
 ];
 
 export default function CreateHabit() {
   const { t } = useLanguage();
+  const { bold, semi } = useFontFamily();
+
   const [name, setName] = useState("");
-  const [emoji, setEmoji] = useState("⭐");
+  const [emoji, setEmoji] = useState("🎯");
   const [days, setDays] = useState("30");
   const [durationHours, setDurationHours] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("");
   const [customEmoji, setCustomEmoji] = useState("");
-  const [scheduleType, setScheduleType] = useState("daily"); // "daily" | "custom"
+  const [scheduleType, setScheduleType] = useState("daily");
   const [scheduleDays, setScheduleDays] = useState([]);
   const [showTemplates, setShowTemplates] = useState(false);
   const [activeCategory, setActiveCategory] = useState(0);
+  const [selectedTools, setSelectedTools] = useState([]);
+
+  const TOOLS = [
+    { id: "waterTracking",    label: t("tool_water_tracker"),  icon: "💧", trackerType: "water" },
+    { id: "sleepTracker",     label: t("tool_sleep_tracker"),  icon: "😴", trackerType: "sleep" },
+    { id: "calorieCalculator",label: t("tool_calorie_calc"),   icon: "🔥", trackerType: null },
+  ];
+
+  const toggleTool = (tool) => {
+    setSelectedTools((prev) => {
+      const has = prev.some(x => x.id === tool.id);
+      if (has) return prev.filter(x => x.id !== tool.id);
+      // Water and sleep trackers are mutually exclusive with each other
+      if (tool.trackerType === "water" || tool.trackerType === "sleep") {
+        const filtered = prev.filter(x => x.trackerType !== "water" && x.trackerType !== "sleep");
+        return [...filtered, tool];
+      }
+      return [...prev, tool];
+    });
+  };
+
+  const isToolSelected = (id) => selectedTools.some(x => x.id === id);
 
   const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const weekDayLabels = t("setup_week_days");
 
-  const toggleDay = (day) => {
+  const toggleDay = (day) =>
     setScheduleDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
     );
-  };
 
   const saveHabit = async () => {
     if (!name.trim()) return;
-
     const stored = await AsyncStorage.getItem("selectedHabits");
     let habits = stored ? JSON.parse(stored) : [];
-
     const goalDays = parseInt(days) || 30;
-
     const h = parseInt(durationHours) || 0;
     const m = parseInt(durationMinutes) || 0;
     const totalMin = h * 60 + m;
     const finalGoal = totalMin > 0
       ? (h > 0 && m > 0 ? `${h}h ${m}min` : h > 0 ? `${h}h` : `${m}min`)
       : "";
-
+    const toolIds = selectedTools.map(t => t.id);
+    const trackerType = selectedTools.find(t => t.trackerType)?.trackerType || null;
     habits.push({
       name: name.trim(),
       emoji,
-      tools: [],
+      tools: toolIds,
+      ...(trackerType ? { trackerType } : {}),
       params: {
         goal: finalGoal,
         days,
@@ -140,81 +151,87 @@ export default function CreateHabit() {
       },
       goalDays,
       daysLeft: goalDays,
+      startDate: new Date().toISOString(),
       streak: 0,
       lastCompletedDate: null,
     });
-
     await AsyncStorage.setItem("selectedHabits", JSON.stringify(habits));
     router.replace("/(tabs)/home");
   };
 
   const canSave = name.trim().length > 0 && days.trim().length > 0;
 
+  const hasDuration =
+    (parseInt(durationHours) || 0) > 0 || (parseInt(durationMinutes) || 0) > 0;
+
   return (
     <LinearGradient
-      colors={["#E9D5FF", "#FBCFE8", "#FEF3C7"]}
-      style={styles.container}
+      colors={["#EDE9FE", "#F5F3FF", "#FAF5FF"]}
+      style={s.container}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1 }}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* BACK */}
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => router.back()}
-          >
-            <Text style={styles.backText}>{t("back_arrow")}</Text>
-          </TouchableOpacity>
+          {/* ── Header ── */}
+          <View style={s.header}>
+            <TouchableOpacity style={s.backBtn} onPress={() => router.back()} activeOpacity={0.7}>
+              <Ionicons name="chevron-back" size={22} color="#7C3AED" />
+              <Text style={[s.backTxt, { fontFamily: semi }]}>{t("back")}</Text>
+            </TouchableOpacity>
 
-          {/* HEADER */}
-          <Text style={styles.selectedEmoji}>{emoji}</Text>
-          <Text style={styles.title}>{t("create_habit_title")}</Text>
-          <Text style={styles.subtitle}>{t("create_habit_subtitle")}</Text>
+            <View style={s.titleBlock}>
+              <Text style={[s.title, { fontFamily: bold }]}>{t("create_habit_title")}</Text>
+              <Text style={s.subtitle}>{t("create_habit_subtitle")}</Text>
+            </View>
+          </View>
 
-          {/* TEMPLATES BUTTON */}
+          {/* ── Templates ── */}
           <TouchableOpacity
-            style={styles.templateBtn}
+            style={s.templatesToggle}
             onPress={() => setShowTemplates(v => !v)}
             activeOpacity={0.8}
           >
-            <Text style={styles.templateBtnEmoji}>✨</Text>
-            <Text style={styles.templateBtnTxt}>
-              {showTemplates ? t("template_hide") : t("template_show")}
-            </Text>
-            <Text style={styles.templateBtnArrow}>{showTemplates ? "▲" : "▼"}</Text>
+            <View style={s.templatesToggleLeft}>
+              <Text style={s.templatesToggleIcon}>✨</Text>
+              <Text style={[s.templatesToggleTxt, { fontFamily: semi }]}>
+                {showTemplates ? t("template_hide") : t("template_show")}
+              </Text>
+            </View>
+            <Ionicons
+              name={showTemplates ? "chevron-up" : "chevron-down"}
+              size={16}
+              color="#A78BFA"
+            />
           </TouchableOpacity>
 
-          {/* TEMPLATES PANEL */}
           {showTemplates && (
-            <View style={styles.templatesPanel}>
-              {/* Category tabs */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            <View style={s.templatesPanel}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   {HABIT_TEMPLATES.map((cat, i) => (
                     <TouchableOpacity
                       key={i}
-                      style={[styles.catTab, activeCategory === i && styles.catTabActive]}
+                      style={[s.catTab, activeCategory === i && s.catTabActive]}
                       onPress={() => setActiveCategory(i)}
                     >
-                      <Text style={[styles.catTabTxt, activeCategory === i && styles.catTabTxtActive]}>
+                      <Text style={[s.catTabTxt, activeCategory === i && s.catTabTxtActive, { fontFamily: semi }]}>
                         {t(cat.categoryKey)}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
               </ScrollView>
-
-              {/* Template chips */}
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {HABIT_TEMPLATES[activeCategory].habits.map((tpl, i) => (
                   <TouchableOpacity
                     key={i}
-                    style={styles.tplChip}
+                    style={s.tplChip}
                     onPress={() => {
                       setName(tpl.nameKey ? t(tpl.nameKey) : tpl.name);
                       setEmoji(tpl.emoji);
@@ -224,12 +241,14 @@ export default function CreateHabit() {
                       setShowTemplates(false);
                     }}
                   >
-                    <Text style={styles.tplEmoji}>{tpl.emoji}</Text>
-                    <Text style={styles.tplName}>{tpl.nameKey ? t(tpl.nameKey) : tpl.name}</Text>
-                    {(tpl.durationHours || tpl.durationMinutes) && (
-                      <Text style={styles.tplDuration}>
-                        {tpl.durationHours > 0 ? `${tpl.durationHours}h ` : ""}
-                        {tpl.durationMinutes > 0 ? `${tpl.durationMinutes}m` : ""}
+                    <Text style={s.tplEmoji}>{tpl.emoji}</Text>
+                    <Text style={[s.tplName, { fontFamily: semi }]}>
+                      {tpl.nameKey ? t(tpl.nameKey) : tpl.name}
+                    </Text>
+                    {((tpl.durationHours > 0) || (tpl.durationMinutes > 0)) && (
+                      <Text style={s.tplDuration}>
+                        {tpl.durationHours > 0 ? `${tpl.durationHours}h` : ""}
+                        {tpl.durationMinutes > 0 ? ` ${tpl.durationMinutes}m` : ""}
                       </Text>
                     )}
                   </TouchableOpacity>
@@ -238,393 +257,523 @@ export default function CreateHabit() {
             </View>
           )}
 
-          <View style={styles.card}>
-            {/* EMOJI PICKER */}
-            <Text style={styles.label}>{t("choose_emoji")}</Text>
-            <View style={styles.emojiGrid}>
-              {EMOJIS.map((e) => (
-                <TouchableOpacity
-                  key={e}
-                  style={[
-                    styles.emojiBtn,
-                    emoji === e && EMOJIS.includes(emoji) && styles.emojiBtnActive,
-                  ]}
-                  onPress={() => { setEmoji(e); setCustomEmoji(e); }}
-                >
-                  <Text style={styles.emojiOption}>{e}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+          {/* ── Main card ── */}
+          <View style={s.card}>
 
-            {/* CUSTOM EMOJI FROM KEYBOARD */}
-            <View style={styles.customEmojiRow}>
-              <Text style={styles.customEmojiHint}>Or type your own:</Text>
-              <TextInput
-                style={styles.customEmojiInput}
-                value={customEmoji}
-                onChangeText={(text) => {
-                  setCustomEmoji(text);
-                  if (text.trim().length > 0) setEmoji(text.trim());
-                }}
-                maxLength={8}
-                textAlign="center"
-              />
-            </View>
+            {/* SECTION: Icon & Name */}
+            <View style={s.section}>
+              <Text style={[s.sectionLabel, { fontFamily: bold }]}>{t("choose_emoji")}</Text>
 
-            {/* NAME */}
-            <Text style={styles.label}>{t("habit_name_label")}</Text>
-            <TextInput
-              style={styles.input}
-              placeholder={t("habit_name_placeholder")}
-              placeholderTextColor="#bbb"
-              value={name}
-              onChangeText={setName}
-            />
-
-            {/* DURATION GOAL — ore + minute */}
-            <Text style={styles.label}>{t("goal_optional")}</Text>
-            <View style={styles.durationRow}>
-              <View style={styles.durationPart}>
+              {/* Selected emoji preview + custom input in one row */}
+              <View style={s.emojiPreviewRow}>
+                <View style={s.emojiPreview}>
+                  <Text style={s.emojiPreviewText}>{emoji}</Text>
+                </View>
                 <TextInput
-                  style={styles.durationInput}
-                  placeholder="0"
-                  placeholderTextColor="#bbb"
-                  keyboardType="numeric"
-                  value={durationHours}
-                  onChangeText={(v) => setDurationHours(v.replace(/\D/g, ""))}
+                  style={[s.customEmojiInput, { fontFamily: semi }]}
+                  value={customEmoji}
+                  onChangeText={(text) => {
+                    setCustomEmoji(text);
+                    if (text.trim().length > 0) setEmoji(text.trim());
+                  }}
+                  placeholder={t("type_emoji_hint")}
+                  placeholderTextColor="#C4B5FD"
+                  maxLength={8}
+                  textAlign="center"
                 />
-                <Text style={styles.durationUnit}>h</Text>
               </View>
-              <Text style={styles.durationSep}>:</Text>
-              <View style={styles.durationPart}>
-                <TextInput
-                  style={styles.durationInput}
-                  placeholder="00"
-                  placeholderTextColor="#bbb"
-                  keyboardType="numeric"
-                  maxLength={2}
-                  value={durationMinutes}
-                  onChangeText={(v) => setDurationMinutes(v.replace(/\D/g, ""))}
-                />
-                <Text style={styles.durationUnit}>min</Text>
-              </View>
-            </View>
 
-            {/* DURATION */}
-            <Text style={styles.label}>{t("challenge_duration")}</Text>
-            <View style={styles.inputRow}>
-              <TextInput
-                style={styles.input}
-                placeholder="30"
-                placeholderTextColor="#bbb"
-                keyboardType="numeric"
-                value={days}
-                onChangeText={setDays}
-              />
-              <View style={styles.unitBadge}>
-                <Text style={styles.unitText}>{t("days_unit")}</Text>
-              </View>
-            </View>
-
-            {/* QUICK DAYS */}
-            <Text style={styles.quickLabel}>{t("quick_duration")}</Text>
-            <View style={styles.quickRow}>
-              {["7", "14", "21", "30", "60", "90"].map((d) => (
-                <TouchableOpacity
-                  key={d}
-                  style={[
-                    styles.quickChip,
-                    days === d && styles.quickChipActive,
-                  ]}
-                  onPress={() => setDays(d)}
-                >
-                  <Text
-                    style={[
-                      styles.quickChipText,
-                      days === d && styles.quickChipTextActive,
-                    ]}
+              {/* Emoji grid */}
+              <View style={s.emojiGrid}>
+                {EMOJIS.map((e) => (
+                  <TouchableOpacity
+                    key={e}
+                    style={[s.emojiBtn, emoji === e && s.emojiBtnActive]}
+                    onPress={() => { setEmoji(e); setCustomEmoji(e); }}
+                    activeOpacity={0.7}
                   >
-                    {d}d
+                    <Text style={s.emojiChar}>{e}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={s.divider} />
+
+            {/* SECTION: Name */}
+            <View style={s.section}>
+              <Text style={[s.sectionLabel, { fontFamily: bold }]}>{t("habit_name_label")}</Text>
+              <TextInput
+                style={[s.input, { fontFamily: semi }]}
+                placeholder={t("habit_name_placeholder")}
+                placeholderTextColor="#C4B5FD"
+                value={name}
+                onChangeText={setName}
+              />
+            </View>
+
+            <View style={s.divider} />
+
+            {/* SECTION: Duration Goal (optional) */}
+            <View style={s.section}>
+              <View style={s.sectionLabelRow}>
+                <Text style={[s.sectionLabel, { fontFamily: bold }]}>{t("goal_optional")}</Text>
+                {hasDuration && (
+                  <TouchableOpacity onPress={() => { setDurationHours(""); setDurationMinutes(""); }}>
+                    <Text style={s.clearTxt}>{t("clear") || "Clear"}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <View style={s.durationRow}>
+                <View style={s.durationPill}>
+                  <TextInput
+                    style={[s.durationInput, { fontFamily: bold }]}
+                    placeholder="0"
+                    placeholderTextColor="#C4B5FD"
+                    keyboardType="numeric"
+                    value={durationHours}
+                    onChangeText={(v) => setDurationHours(v.replace(/\D/g, ""))}
+                  />
+                  <Text style={[s.durationUnit, { fontFamily: semi }]}>h</Text>
+                </View>
+                <Text style={s.durationSep}>:</Text>
+                <View style={s.durationPill}>
+                  <TextInput
+                    style={[s.durationInput, { fontFamily: bold }]}
+                    placeholder="00"
+                    placeholderTextColor="#C4B5FD"
+                    keyboardType="numeric"
+                    maxLength={2}
+                    value={durationMinutes}
+                    onChangeText={(v) => setDurationMinutes(v.replace(/\D/g, ""))}
+                  />
+                  <Text style={[s.durationUnit, { fontFamily: semi }]}>min</Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={s.divider} />
+
+            {/* SECTION: Challenge duration */}
+            <View style={s.section}>
+              <Text style={[s.sectionLabel, { fontFamily: bold }]}>{t("challenge_duration")}</Text>
+              <View style={s.daysInputRow}>
+                <TextInput
+                  style={[s.daysInput, { fontFamily: bold }]}
+                  placeholder="30"
+                  placeholderTextColor="#C4B5FD"
+                  keyboardType="numeric"
+                  value={days}
+                  onChangeText={setDays}
+                />
+                <Text style={[s.daysUnit, { fontFamily: semi }]}>{t("days_unit")}</Text>
+              </View>
+              <View style={s.quickRow}>
+                {["7", "14", "21", "30", "60", "90"].map((d) => (
+                  <TouchableOpacity
+                    key={d}
+                    style={[s.quickChip, days === d && s.quickChipActive]}
+                    onPress={() => setDays(d)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[s.quickChipTxt, days === d && s.quickChipTxtActive, { fontFamily: semi }]}>
+                      {d}d
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={s.divider} />
+
+            {/* SECTION: Schedule */}
+            <View style={s.section}>
+              <Text style={[s.sectionLabel, { fontFamily: bold }]}>
+                {t("schedule_label")}
+              </Text>
+              <View style={s.scheduleToggle}>
+                <TouchableOpacity
+                  style={[s.scheduleBtn, scheduleType === "daily" && s.scheduleBtnActive]}
+                  onPress={() => setScheduleType("daily")}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[s.scheduleBtnTxt, scheduleType === "daily" && s.scheduleBtnTxtActive, { fontFamily: semi }]}>
+                    {t("schedule_every_day")}
                   </Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* SCHEDULE */}
-            <Text style={styles.label}>Schedule</Text>
-            <View style={styles.scheduleToggle}>
-              <TouchableOpacity
-                style={[styles.scheduleBtn, scheduleType === "daily" && styles.scheduleBtnActive]}
-                onPress={() => setScheduleType("daily")}
-              >
-                <Text style={[styles.scheduleBtnTxt, scheduleType === "daily" && styles.scheduleBtnTxtActive]}>
-                  Every day
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.scheduleBtn, scheduleType === "custom" && styles.scheduleBtnActive]}
-                onPress={() => setScheduleType("custom")}
-              >
-                <Text style={[styles.scheduleBtnTxt, scheduleType === "custom" && styles.scheduleBtnTxtActive]}>
-                  Specific days
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {scheduleType === "custom" && (
-              <View style={styles.daysGrid}>
-                {WEEK_DAYS.map((day, di) => {
-                  const active = scheduleDays.includes(day);
-                  return (
-                    <TouchableOpacity
-                      key={day}
-                      style={[styles.dayChip, active && styles.dayChipActive]}
-                      onPress={() => toggleDay(day)}
-                    >
-                      <Text style={[styles.dayChipTxt, active && styles.dayChipTxtActive]}>
-                        {weekDayLabels[di]}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                <TouchableOpacity
+                  style={[s.scheduleBtn, scheduleType === "custom" && s.scheduleBtnActive]}
+                  onPress={() => setScheduleType("custom")}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[s.scheduleBtnTxt, scheduleType === "custom" && s.scheduleBtnTxtActive, { fontFamily: semi }]}>
+                    {t("schedule_specific_days")}
+                  </Text>
+                </TouchableOpacity>
               </View>
-            )}
+              {scheduleType === "custom" && (
+                <View style={s.daysGrid}>
+                  {WEEK_DAYS.map((day, di) => {
+                    const active = scheduleDays.includes(day);
+                    return (
+                      <TouchableOpacity
+                        key={day}
+                        style={[s.dayChip, active && s.dayChipActive]}
+                        onPress={() => toggleDay(day)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[s.dayChipTxt, active && s.dayChipTxtActive, { fontFamily: semi }]}>
+                          {weekDayLabels[di]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
 
-            {/* SAVE */}
-            <TouchableOpacity
-              style={[styles.button, !canSave && styles.buttonDisabled]}
-              onPress={saveHabit}
-              disabled={!canSave}
-            >
-              <Text style={styles.buttonText}>{t("create_habit_btn")}</Text>
-            </TouchableOpacity>
+            <View style={s.divider} />
+
+            {/* SECTION: Features / Tools */}
+            <View style={s.section}>
+              <Text style={[s.sectionLabel, { fontFamily: bold }]}>{t("features_label")}</Text>
+              <Text style={s.featuresHint}>{t("features_hint")}</Text>
+              {TOOLS.map((tool) => {
+                const active = isToolSelected(tool.id);
+                return (
+                  <TouchableOpacity
+                    key={tool.id}
+                    style={[s.toolRow, active && s.toolRowActive]}
+                    onPress={() => toggleTool(tool)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={s.toolIcon}>{tool.icon}</Text>
+                    <Text style={[s.toolLabel, active && s.toolLabelActive, { fontFamily: semi }]}>
+                      {tool.label}
+                    </Text>
+                    <View style={[s.toolCheck, active && s.toolCheckActive]}>
+                      {active && <Text style={s.toolCheckMark}>✓</Text>}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
           </View>
 
-          <View style={{ height: 30 }} />
+          {/* ── Save button ── */}
+          <TouchableOpacity
+            style={[s.saveBtn, !canSave && s.saveBtnDisabled]}
+            onPress={saveHabit}
+            disabled={!canSave}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="checkmark-circle" size={20} color="white" />
+            <Text style={[s.saveBtnTxt, { fontFamily: bold }]}>{t("create_habit_btn")}</Text>
+          </TouchableOpacity>
+
+          <View style={{ height: 40 }} />
         </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+const s = StyleSheet.create({
+  container: { flex: 1 },
+
+  scroll: {
+    paddingTop: 56,
+    paddingHorizontal: 20,
+    alignItems: "stretch",
   },
 
-  content: {
-    alignItems: "center",
-    paddingTop: 60,
-    paddingHorizontal: 22,
-  },
-
-  backBtn: {
-    alignSelf: "flex-start",
+  // ── Header
+  header: {
     marginBottom: 20,
   },
-
-  backText: {
-    fontSize: 16,
-    color: "#666",
-    fontWeight: "600",
+  backBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    marginBottom: 20,
+    gap: 2,
   },
-
-  selectedEmoji: {
-    fontSize: 60,
-    marginBottom: 8,
+  backTxt: {
+    fontSize: 15,
+    color: "#7C3AED",
   },
-
+  titleBlock: {
+    gap: 4,
+  },
   title: {
-    fontSize: 26,
-    fontWeight: "700",
-    color: "#2F3A4A",
-    marginBottom: 4,
+    fontSize: 28,
+    color: "#1F1346",
+    letterSpacing: -0.5,
   },
-
   subtitle: {
     fontSize: 14,
-    color: "#888",
-    marginBottom: 28,
+    color: "#8B5CF6",
+    lineHeight: 20,
   },
 
-  card: {
-    width: "100%",
+  // ── Templates toggle
+  templatesToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     backgroundColor: "white",
-    borderRadius: 25,
-    padding: 22,
-    shadowColor: "#6D28D9",
-    shadowOpacity: 0.06,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    marginBottom: 10,
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.07,
     shadowRadius: 8,
+    elevation: 2,
+  },
+  templatesToggleLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  templatesToggleIcon: { fontSize: 15 },
+  templatesToggleTxt: {
+    fontSize: 14,
+    color: "#7C3AED",
   },
 
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#555",
+  // ── Templates panel
+  templatesPanel: {
+    backgroundColor: "white",
+    borderRadius: 20,
+    padding: 16,
     marginBottom: 10,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    elevation: 3,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+  catTab: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "#F5F3FF",
+  },
+  catTabActive: { backgroundColor: "#7C3AED" },
+  catTabTxt: { fontSize: 12, color: "#8B5CF6" },
+  catTabTxtActive: { color: "white" },
+  tplChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#F9F5FF",
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+  tplEmoji: { fontSize: 15 },
+  tplName: { fontSize: 13, color: "#374151" },
+  tplDuration: { fontSize: 11, color: "#A78BFA" },
+
+  // ── Main card
+  card: {
+    backgroundColor: "white",
+    borderRadius: 24,
+    overflow: "hidden",
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 4,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
+  },
+
+  section: {
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+  },
+
+  sectionLabel: {
+    fontSize: 11,
+    color: "#8B5CF6",
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+    marginBottom: 12,
+  },
+
+  sectionLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  clearTxt: {
+    fontSize: 12,
+    color: "#A78BFA",
+    fontWeight: "600",
+  },
+
+  divider: {
+    height: 1,
+    backgroundColor: "#F3F0FF",
+    marginHorizontal: 20,
+  },
+
+  // ── Emoji section
+  emojiPreviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 14,
+  },
+  emojiPreview: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+    backgroundColor: "#F5F3FF",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#DDD6FE",
+  },
+  emojiPreviewText: { fontSize: 28 },
+  customEmojiInput: {
+    flex: 1,
+    height: 48,
+    backgroundColor: "#F9F5FF",
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    borderRadius: 14,
+    fontSize: 15,
+    color: "#4C1D95",
+    paddingHorizontal: 14,
   },
 
   emojiGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    marginBottom: 20,
   },
-
   emojiBtn: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 12,
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "#F9F5FF",
     alignItems: "center",
     justifyContent: "center",
   },
-
   emojiBtnActive: {
-    backgroundColor: "#FFE8F0",
+    backgroundColor: "#EDE9FE",
     borderWidth: 2,
     borderColor: "#7C3AED",
   },
+  emojiChar: { fontSize: 20 },
 
-  emojiOption: {
-    fontSize: 22,
-  },
-
-  customEmojiRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 20,
-    backgroundColor: "#F7F7F7",
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  customEmojiHint: {
-    fontSize: 13,
-    color: "#999",
-    fontWeight: "500",
-    flex: 1,
-  },
-  customEmojiInput: {
-    fontSize: 28,
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: "white",
-    borderWidth: 2,
-    borderColor: "#7C3AED",
-    textAlign: "center",
-    textAlignVertical: "center",
-  },
-
+  // ── Name input
   input: {
-    flex: 1,
-    backgroundColor: "#F7F7F7",
-    padding: 14,
-    borderRadius: 15,
-    fontSize: 15,
-    color: "#333",
-    marginBottom: 16,
+    backgroundColor: "#F9F5FF",
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    fontSize: 16,
+    color: "#1F1346",
   },
 
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 4,
-  },
-
+  // ── Duration
   durationRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 16,
+    gap: 10,
   },
-  durationPart: {
+  durationPill: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    flex: 1,
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "#F9F5FF",
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
+    gap: 6,
   },
   durationInput: {
     flex: 1,
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#333",
+    fontSize: 22,
+    color: "#4C1D95",
     textAlign: "center",
   },
   durationUnit: {
     fontSize: 13,
-    color: "#999",
-    fontWeight: "600",
+    color: "#A78BFA",
   },
   durationSep: {
-    fontSize: 20,
-    color: "#ccc",
+    fontSize: 22,
+    color: "#C4B5FD",
     fontWeight: "300",
   },
 
-  unitBadge: {
-    backgroundColor: "#FFE8F0",
+  // ── Days
+  daysInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+  },
+  daysInput: {
+    width: 80,
+    backgroundColor: "#F9F5FF",
+    borderWidth: 1.5,
+    borderColor: "#DDD6FE",
+    borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    marginBottom: 16,
+    paddingVertical: 10,
+    fontSize: 22,
+    color: "#4C1D95",
+    textAlign: "center",
   },
-
-  unitText: {
-    fontSize: 13,
-    color: "#7C3AED",
-    fontWeight: "700",
-  },
-
-  quickLabel: {
+  daysUnit: {
     fontSize: 14,
-    fontWeight: "600",
-    color: "#555",
-    marginBottom: 10,
+    color: "#8B5CF6",
   },
-
   quickRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    marginBottom: 24,
   },
-
   quickChip: {
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "#F5F3FF",
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#EDE9FE",
   },
-
   quickChipActive: {
     backgroundColor: "#7C3AED",
+    borderColor: "#7C3AED",
   },
+  quickChipTxt: { fontSize: 13, color: "#8B5CF6" },
+  quickChipTxtActive: { color: "white" },
 
-  quickChipText: {
-    fontSize: 13,
-    color: "#555",
-    fontWeight: "600",
-  },
-
-  quickChipTextActive: {
-    color: "white",
-  },
-
+  // ── Schedule
   scheduleToggle: {
     flexDirection: "row",
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "#F5F3FF",
     borderRadius: 14,
     padding: 4,
-    marginBottom: 14,
     gap: 4,
+    marginBottom: 14,
   },
   scheduleBtn: {
     flex: 1,
@@ -632,115 +781,92 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: "center",
   },
-  scheduleBtnActive: {
-    backgroundColor: "#7C3AED",
-  },
-  scheduleBtnTxt: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#999",
-  },
-  scheduleBtnTxtActive: {
-    color: "white",
-  },
+  scheduleBtnActive: { backgroundColor: "#7C3AED" },
+  scheduleBtnTxt: { fontSize: 13, color: "#8B5CF6" },
+  scheduleBtnTxtActive: { color: "white" },
+
   daysGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    marginBottom: 20,
   },
   dayChip: {
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 12,
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "#F5F3FF",
     borderWidth: 1.5,
-    borderColor: "#E5E7EB",
+    borderColor: "#EDE9FE",
   },
-  dayChipActive: {
+  dayChipActive: { backgroundColor: "#7C3AED", borderColor: "#7C3AED" },
+  dayChipTxt: { fontSize: 13, color: "#8B5CF6" },
+  dayChipTxtActive: { color: "white" },
+
+  // ── Features/Tools
+  featuresHint: {
+    fontSize: 12,
+    color: "#A78BFA",
+    marginBottom: 12,
+  },
+  toolRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: "#F9F5FF",
+    borderWidth: 1.5,
+    borderColor: "#EDE9FE",
+    marginBottom: 8,
+  },
+  toolRowActive: {
+    backgroundColor: "#EDE9FE",
+    borderColor: "#7C3AED",
+  },
+  toolIcon: { fontSize: 20 },
+  toolLabel: {
+    flex: 1,
+    fontSize: 14,
+    color: "#6B7280",
+  },
+  toolLabelActive: { color: "#4C1D95" },
+  toolCheck: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: "#DDD6FE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toolCheckActive: {
     backgroundColor: "#7C3AED",
     borderColor: "#7C3AED",
   },
-  dayChipTxt: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#777",
-  },
-  dayChipTxtActive: {
-    color: "white",
-  },
+  toolCheckMark: { fontSize: 12, color: "white", fontWeight: "800" },
 
-  templateBtn: {
+  // ── Save button
+  saveBtn: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 8,
-    backgroundColor: "white",
-    borderRadius: 16,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    marginBottom: 14,
-    borderWidth: 1.5,
-    borderColor: "#E9D5FF",
-    shadowColor: "#A855F7",
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 2,
-    width: "100%",
-  },
-  templateBtnEmoji: { fontSize: 16 },
-  templateBtnTxt: { flex: 1, fontSize: 14, fontWeight: "700", color: "#7C3AED" },
-  templateBtnArrow: { fontSize: 11, color: "#A78BFA", fontWeight: "700" },
-
-  templatesPanel: {
-    width: "100%",
-    backgroundColor: "white",
-    borderRadius: 22,
-    padding: 16,
-    marginBottom: 14,
-    shadowColor: "#A855F7",
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  catTab: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: "#F3F4F6",
-  },
-  catTabActive: { backgroundColor: "#7C3AED" },
-  catTabTxt: { fontSize: 12, fontWeight: "700", color: "#6B7280" },
-  catTabTxtActive: { color: "white" },
-
-  tplChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#F9F5FF",
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: "#E9D5FF",
-  },
-  tplEmoji: { fontSize: 16 },
-  tplName: { fontSize: 13, fontWeight: "700", color: "#374151" },
-  tplDuration: { fontSize: 11, color: "#A78BFA", fontWeight: "600" },
-
-  button: {
     backgroundColor: "#7C3AED",
-    padding: 18,
-    borderRadius: 25,
-    alignItems: "center",
+    paddingVertical: 17,
+    borderRadius: 20,
+    shadowColor: "#7C3AED",
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 5,
   },
-
-  buttonDisabled: {
-    backgroundColor: "#FFBDCA",
+  saveBtnDisabled: {
+    backgroundColor: "#C4B5FD",
+    shadowOpacity: 0,
+    elevation: 0,
   },
-
-  buttonText: {
+  saveBtnTxt: {
     color: "white",
-    fontSize: 17,
-    fontWeight: "700",
+    fontSize: 16,
   },
 });
