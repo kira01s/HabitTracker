@@ -1,50 +1,46 @@
-# Welcome to your Expo app 👋
+# HabitTracker
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A cross-platform habit tracking app built with React Native & Expo, designed to help users build and maintain healthy habits through gamification, detailed tracking, and personalized insights.
 
-## Get started
+---
 
-1. Install dependencies
+## Features
 
-   ```bash
-   npm install
-   ```
+- **100+ habit templates** across 10 categories: Health, Fitness, Sleep, Mental, Learning, Productivity, Lifestyle, Finance, Break Habits
+- **Specialized trackers** — water intake, sleep, fasting, smoking, finance, gym notes, steps, language learning, and more
+- **Gamification** — XP system with 11 levels, daily streaks with freeze ability, and an achievement/badge system
+- **Weekly challenges** — 40+ challenges across 3 categories with Easy / Medium / Hard difficulty
+- **Mood tracking** — daily check-ins with history and mood-based tips
+- **Women's health** — menstrual cycle tracker with phase-aware calorie adjustments
+- **Statistics** — 90-day heatmap, monthly charts, per-habit weekly and monthly progress
+- **Cloud sync** — Firebase Firestore backup and restore
+- **Multi-language** — English, Romanian, Russian
+- **Dark / Light theme**
+- **Export / Import** habits as JSON
+- **Android widget** for quick check-ins
+- **Notifications** — habit reminders, water reminders, cycle phase alerts
+- **Guest + email authentication** via Firebase
 
-2. Start the app
+---
 
-   ```bash
-   npx expo start
-   ```
+## Tech Stack
 
-In the output, you'll find options to open the app in a
+| Layer | Technology |
+|---|---|
+| Framework | React Native + Expo |
+| Routing | Expo Router (file-based) |
+| State | React Context API |
+| Local storage | AsyncStorage |
+| Cloud | Firebase Auth + Firestore |
+| Animations | React Native Reanimated |
+| Charts | React Native SVG |
+| Fonts | Quicksand, Nunito, Fredoka |
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+---
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Getting Started
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
-
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
